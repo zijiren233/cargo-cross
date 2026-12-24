@@ -81,9 +81,21 @@ artifacts() {
       case "$b" in *"$exe") echo "${b%"$exe"}" ;; esac
     else
       # An executable has no extension there
-      case "$b" in *.*) ;; *) [ -x "$f" ] && echo "$b" ;; esac
+      case "$b" in *.*) ;; *) is_program "$f" && echo "$b" ;; esac
     fi
   done
+}
+
+# Whether a file is a program. On Windows there is no executable bit, and
+# the shell of Git withholds the bit it emulates from a program of another
+# system, so the first bytes tell: an executable starts with the number of
+# its format, ELF or Mach-O
+is_program() {
+  [ -x "$1" ] && return 0
+  case "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" in
+    7f454c46 | cffaedfe | feedfacf | cefaedfe | feedface) return 0 ;;
+  esac
+  return 1
 }
 
 # The DLLs an executable imports, read from its import directory
