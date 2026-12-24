@@ -66,6 +66,14 @@ pub async fn setup(
     env.set_linker(linker);
     env.add_path(&bin_dir);
 
+    // The cc crate links c++, the library of clang, for the FreeBSD targets
+    // whatever the compiler; the toolchain of cross-make is GCC, so C++ code
+    // is built against libstdc++
+    env.set_env(
+        format!("CXXSTDLIB_{}", rust_target.replace('-', "_")),
+        "stdc++",
+    );
+
     // Add library search paths from gcc to rustc
     set_gcc_lib_paths(&mut env, &compiler_dir, &bin_prefix);
 
