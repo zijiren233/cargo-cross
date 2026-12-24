@@ -543,7 +543,8 @@ Specify Android NDK version for Android targets. Auto-downloaded from Google's o
     #[arg(long, default_value = DEFAULT_QEMU_VERSION, env = "QEMU_VERSION",
           value_name = "VERSION", hide_default_value = true, help_heading = "Toolchain Versions",
           long_help = "\
-Specify QEMU version for user-mode emulation. Used to run cross-compiled binaries during test/run/bench.")]
+Specify QEMU version for user-mode emulation. Used to run cross-compiled binaries during \
+test/run/bench. A host of ARMv7 takes v10.2.0, the last release with an archive for it.")]
     pub qemu_version: String,
 
     /// Cross-compiler make version

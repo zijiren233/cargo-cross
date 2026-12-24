@@ -448,7 +448,7 @@ Libraries (`cdylib`) are laid out for devices with pages of 16 KB, which Android
 | `macos-sdk-version` | macOS SDK version for Darwin targets (non-macOS: bundled SDKs, macOS: installed Xcode SDK) | (default 26.5) |
 | `macos-sdk-path` | Override macOS SDK path directly (skips version lookup, native macOS only) | |
 | `freebsd-version` | FreeBSD version for FreeBSD targets (13, 14, or 15) | `13` |
-| `qemu-version` | QEMU version for user-mode emulation (e.g., v10.2.0) | `v10.2.0` |
+| `qemu-version` | QEMU version for the runner of Linux targets (e.g., v11.1.3); a host of ARMv7 takes v10.2.0, the last release with an archive for it | `v11.1.3` |
 | `cross-make-version` | Cross-compiler make version (e.g., v0.8.2) | `v0.8.2` |
 | `accept-license` | Accept the license of the Windows SDK and MSVC CRT that `msvc` targets download on non-Windows hosts | `false` |
 | `use-default-linker` | Use system default linker | `false` |
@@ -845,6 +845,8 @@ jobs:
       x86_64-unknown-linux-musl
       aarch64-unknown-linux-musl
 ```
+
+`run`, `test` and `bench` execute the binaries of the target through an emulator: QEMU user-mode on Linux hosts, at the version of `qemu-version`; QEMU inside a Docker container on macOS hosts, in an `alpine` image for the musl targets and an `ubuntu` image for the others, so `docker` has to be on the machine; Wine for the Windows targets where it is installed; Rosetta for the x86_64 macOS targets on Apple Silicon machines. A target the processor of the host runs by itself, such as an ARM64 Linux target on an ARM64 Linux host or a simulator target of the architecture of the host on macOS, needs no emulator. Where none exists for the host and the target, `cargo-cross` says so before cargo tries to start the binary.
 
 ### Check Code Quality
 

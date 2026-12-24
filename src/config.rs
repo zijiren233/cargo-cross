@@ -46,7 +46,7 @@ pub const DEFAULT_CROSS_MAKE_VERSION: &str = "v0.8.2";
 pub const DEFAULT_NDK_VERSION: &str = "r27d";
 
 /// Default QEMU version
-pub const DEFAULT_QEMU_VERSION: &str = "v10.2.0";
+pub const DEFAULT_QEMU_VERSION: &str = "v11.1.3";
 
 /// Format supported versions as comma-separated string
 #[must_use]
