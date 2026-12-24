@@ -1071,14 +1071,6 @@ Use `profile: release` and ensure stripping is enabled (default). Note that:
 
 Ensure you have enough disk space for the Android NDK download. You can also try a different NDK version with the `ndk-version` input.
 
-### A build with OpenSSL fails on Windows with `Can't locate Locale/Maketext/Simple.pm`
-
-The Perl that comes with Git for Windows cannot configure OpenSSL, and in a shell of Git it is the one found first. Put a complete Perl ahead of it in the `PATH`, as the Strawberry Perl of the host:
-
-```bash
-export PATH="/c/Strawberry/perl/bin:$PATH"
-```
-
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
