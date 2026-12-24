@@ -2532,7 +2532,22 @@ pub fn print_version() {
 mod tests {
     use super::*;
 
+    // The environment belongs to the whole process and the tests run in
+    // parallel: every parse reads CARGO_PASSTHROUGH_ARGS, so the parses and
+    // the tests that set the variable hold this lock
+    static ENV: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    fn env_lock() -> std::sync::MutexGuard<'static, ()> {
+        ENV.lock().unwrap_or_else(|error| error.into_inner())
+    }
+
     fn parse(args: &[&str]) -> Result<Args> {
+        let _guard = env_lock();
+        parse_with_env(args)
+    }
+
+    /// Parse for a caller that holds the lock of the environment
+    fn parse_with_env(args: &[&str]) -> Result<Args> {
         let args: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
         match parse_args_from(args)? {
             ParseResult::Build(args) => Ok(*args),
@@ -2544,6 +2559,7 @@ mod tests {
     }
 
     fn parse_setup(args: &[&str]) -> Result<SetupArgs> {
+        let _guard = env_lock();
         let args: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
         match parse_args_from(args)? {
             ParseResult::Setup(args) => Ok(*args),
@@ -2552,6 +2568,12 @@ mod tests {
     }
 
     fn parse_exec(args: &[&str]) -> Result<ExecArgs> {
+        let _guard = env_lock();
+        parse_exec_with_env(args)
+    }
+
+    /// Parse for a caller that holds the lock of the environment
+    fn parse_exec_with_env(args: &[&str]) -> Result<ExecArgs> {
         let args: Vec<String> = args.iter().map(std::string::ToString::to_string).collect();
         match parse_args_from(args)? {
             ParseResult::Exec(args) => Ok(*args),
@@ -2763,8 +2785,10 @@ mod tests {
 
     #[test]
     fn test_parse_exec_command_from_env_passthrough() {
+        let _guard = env_lock();
         std::env::set_var("CARGO_PASSTHROUGH_ARGS", "-- env FOO=bar");
-        let args = parse_exec(&["cargo-cross", "exec", "-t", "x86_64-unknown-linux-musl"]).unwrap();
+        let args = parse_exec_with_env(&["cargo-cross", "exec", "-t", "x86_64-unknown-linux-musl"])
+            .unwrap();
         assert_eq!(args.args.command, Command::exec());
         assert_eq!(args.command, vec!["env", "FOO=bar"]);
         std::env::remove_var("CARGO_PASSTHROUGH_ARGS");
@@ -2916,8 +2940,9 @@ mod tests {
 
     #[test]
     fn test_parse_passthrough_args_from_env_with_legacy_separator() {
+        let _guard = env_lock();
         std::env::set_var("CARGO_PASSTHROUGH_ARGS", "-- --foo --bar");
-        let args = parse(&["cargo-cross", "build"]).unwrap();
+        let args = parse_with_env(&["cargo-cross", "build"]).unwrap();
         assert_eq!(args.passthrough_args, vec!["--foo", "--bar"]);
         std::env::remove_var("CARGO_PASSTHROUGH_ARGS");
     }
