@@ -1,7 +1,9 @@
 //! cargo-cross: Cross-compilation tool for Rust projects
 
 use cargo_cross::{
-    cargo::{build_cargo_env, ensure_rust_src, ensure_target_installed, execute_cargo},
+    cargo::{
+        add_rustflags, build_cargo_env, ensure_rust_src, ensure_target_installed, execute_cargo,
+    },
     cli::{parse_args, print_all_targets, print_version, ParseResult, SetupOutputFormat},
     color,
     config::{get_target_config, HostPlatform},
@@ -148,12 +150,20 @@ async fn run_setup(setup: cargo_cross::cli::SetupArgs) -> Result<ExitCode> {
     let target = &setup.args.targets[0];
     let _guard = LogSilenceGuard::new();
     let prepared = prepare_target(target, &setup.args, &host).await?;
-    let env = build_cargo_env(
+    let mut env = build_cargo_env(
         &prepared.actual_target,
         &setup.args,
         &prepared.cross_env,
         &host,
         prepared.skip_target_arg,
+    )?;
+    add_rustflags(
+        &prepared.actual_target,
+        &setup.args,
+        &prepared.cross_env,
+        &host,
+        prepared.skip_target_arg,
+        &mut env,
     )?;
 
     write_setup_github_env(&env)?;
@@ -250,12 +260,20 @@ async fn execute_exec_target(
     }
 
     let prepared = prepare_target(target, args, host).await?;
-    let build_env = build_cargo_env(
+    let mut build_env = build_cargo_env(
         &prepared.actual_target,
         args,
         &prepared.cross_env,
         host,
         prepared.skip_target_arg,
+    )?;
+    add_rustflags(
+        &prepared.actual_target,
+        args,
+        &prepared.cross_env,
+        host,
+        prepared.skip_target_arg,
+        &mut build_env,
     )?;
 
     let actual_command = prepare_exec_command(

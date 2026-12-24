@@ -66,7 +66,7 @@ async fn setup_native(
 
     if let Some(ref sdk) = sdk_path {
         env.set_sdkroot(sdk);
-        env.add_rustflag(format!("-C link-arg=--sysroot={}", sdk.display()));
+        env.add_link_arg(format!("--sysroot={}", sdk.display()));
         color::log_success(&format!(
             "Using iPhone SDK at {}",
             color::cyan(&sdk.display().to_string())
@@ -191,7 +191,7 @@ async fn setup_ioscross(
         .join("bin")
         .join(format!("{arch_prefix}-apple-darwin11-ld"));
     env.add_ldflag(format!("-fuse-ld={}", linker_path.display()));
-    env.add_rustflag(format!("-C link-arg=-fuse-ld={}", linker_path.display()));
+    env.add_link_arg(format!("-fuse-ld={}", linker_path.display()));
 
     // Set SDKROOT from SDK directory
     let sdk_dir = compiler_dir.join("SDK");

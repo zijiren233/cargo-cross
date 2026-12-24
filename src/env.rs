@@ -1,6 +1,7 @@
 //! Environment variable management for cargo-cross
 
 use std::collections::HashMap;
+use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
 use crate::config::{target_name_for_env, HostPlatform};
@@ -29,7 +30,7 @@ pub struct CrossEnv {
     pub runner: Option<String>,
     /// Additional paths to prepend to PATH
     pub path: Vec<PathBuf>,
-    /// RUSTFLAGS additions
+    /// Rustflags for the target, one flag per entry
     pub rustflags: Vec<String>,
     /// SDKROOT for Apple platforms
     pub sdkroot: Option<PathBuf>,
@@ -120,6 +121,18 @@ impl CrossEnv {
     /// Add LDFLAG
     pub fn add_ldflag(&mut self, flag: impl Into<String>) {
         self.ldflags.push(flag.into());
+    }
+
+    /// Add a library search path for rustc and the linker
+    pub fn add_library_search(&mut self, path: impl AsRef<Path>) {
+        self.rustflags.push("-L".to_string());
+        self.rustflags.push(path.as_ref().display().to_string());
+    }
+
+    /// Add an argument for the linker
+    pub fn add_link_arg(&mut self, arg: impl Display) {
+        self.rustflags.push("-C".to_string());
+        self.rustflags.push(format!("link-arg={arg}"));
     }
 
     /// Set build-std crates
@@ -246,16 +259,6 @@ impl CrossEnv {
 
         env
     }
-
-    /// Get RUSTFLAGS string
-    #[must_use]
-    pub fn rustflags_string(&self) -> Option<String> {
-        if self.rustflags.is_empty() {
-            None
-        } else {
-            Some(self.rustflags.join(" "))
-        }
-    }
 }
 
 /// Set GCC library search paths for rustc
@@ -269,7 +272,7 @@ pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix:
     if let Ok(entries) = std::fs::read_dir(&gcc_lib_base) {
         for entry in entries.filter_map(std::result::Result::ok) {
             if entry.file_type().is_ok_and(|t| t.is_dir()) {
-                env.add_rustflag(format!("-L {}", entry.path().display()));
+                env.add_library_search(entry.path());
                 break;
             }
         }
@@ -278,7 +281,7 @@ pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix:
     // Add target library directory
     let target_lib = compiler_dir.join(target_prefix).join("lib");
     if target_lib.exists() {
-        env.add_rustflag(format!("-L {}", target_lib.display()));
+        env.add_library_search(target_lib);
     }
 }
 
@@ -422,8 +425,10 @@ mod tests {
         assert_eq!(
             env.rustflags,
             [
-                format!("-L {}", gcc_lib.display()),
-                format!("-L {}", target_lib.display()),
+                "-L".to_string(),
+                gcc_lib.display().to_string(),
+                "-L".to_string(),
+                target_lib.display().to_string(),
                 "-Clink-arg=-lgcc".to_string(),
             ]
         );

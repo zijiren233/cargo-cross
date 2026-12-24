@@ -56,7 +56,7 @@ async fn setup_native(
 
     if let Some(ref sdk) = sdk_path {
         env.set_sdkroot(sdk);
-        env.add_rustflag(format!("-C link-arg=--sysroot={}", sdk.display()));
+        env.add_link_arg(format!("--sysroot={}", sdk.display()));
         color::log_success(&format!(
             "Using macOS SDK at {}",
             color::cyan(&sdk.display().to_string())
@@ -191,7 +191,7 @@ async fn setup_osxcross(
     // Set linker flags
     let linker_path = osxcross_dir.join("bin").join(format!("{tool_prefix}-ld"));
     env.add_ldflag(format!("-fuse-ld={}", linker_path.display()));
-    env.add_rustflag(format!("-C link-arg=-fuse-ld={}", linker_path.display()));
+    env.add_link_arg(format!("-fuse-ld={}", linker_path.display()));
 
     // Set SDKROOT from osxcross SDK directory
     let sdk_dir = osxcross_dir.join("SDK");
@@ -202,7 +202,7 @@ async fn setup_osxcross(
                 if name.to_string_lossy().starts_with("MacOSX") {
                     let sdk_path = entry.path();
                     env.set_sdkroot(&sdk_path);
-                    env.add_rustflag(format!("-C link-arg=--sysroot={}", sdk_path.display()));
+                    env.add_link_arg(format!("--sysroot={}", sdk_path.display()));
                     break;
                 }
             }

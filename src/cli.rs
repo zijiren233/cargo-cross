@@ -665,12 +665,14 @@ If not specified, auto-detects: Ninja > MinGW Makefiles > Unix Makefiles."
     )]
     pub cmake_generator: Option<String>,
 
-    /// Additional RUSTFLAGS (can be repeated)
+    /// Additional rustflags for the target (can be repeated)
     #[arg(long = "rustflag", visible_alias = "rustflags", value_name = "FLAG",
           env = "ADDITIONAL_RUSTFLAGS", allow_hyphen_values = true,
           action = clap::ArgAction::Append, help_heading = "Compiler Options",
           long_help = "\
-Additional flags to pass to rustc via RUSTFLAGS. Can be specified multiple times.
+Additional flags to pass to rustc for the target. They come next to the rustflags of the \
+configuration files, a RUSTFLAGS or CARGO_ENCODED_RUSTFLAGS variable of the environment included. \
+Can be specified multiple times.
 Example: --rustflag '-C target-cpu=native' --rustflag '-C lto=thin'")]
     pub rustflags: Vec<String>,
 

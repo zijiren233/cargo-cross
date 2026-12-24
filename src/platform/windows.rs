@@ -125,11 +125,7 @@ async fn setup_msvc(
         format!("sdk/lib/um/{arch}"),
     ] {
         let path = splat.join(lib);
-        env.add_rustflag(if path.display().to_string().contains(' ') {
-            format!("-Clink-arg=\"/LIBPATH:{}\"", path.display())
-        } else {
-            format!("-Clink-arg=/LIBPATH:{}", path.display())
-        });
+        env.add_link_arg(format!("/LIBPATH:{}", path.display()));
     }
 
     // Setup CMake generator (auto-detect on Windows, use specified on any platform)

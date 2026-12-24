@@ -10,7 +10,9 @@ use crate::error::{run_command, run_command_output, CrossError, Result};
 use crate::platform::{
     cmake_toolchain_env_key, has_preconfigured_cmake_toolchain, prepare_cmake_toolchain_file,
 };
+use crate::rustflags::{self, Rustflags};
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::process::ExitStatus;
 use tokio::process::Command as TokioCommand;
 
@@ -24,10 +26,19 @@ pub async fn execute_cargo(
     skip_target_arg: bool,
 ) -> Result<ExitStatus> {
     // Build environment variables
-    let build_env = build_cargo_env(target, args, cross_env, host, skip_target_arg)?;
+    let mut build_env = build_cargo_env(target, args, cross_env, host, skip_target_arg)?;
+
+    // The rustflags of cargo-cross
+    let passed = target_is_passed(args, skip_target_arg);
+    let rustflags = resolve_rustflags(target, args, cross_env, host, passed)?;
+    let config = rustflags.apply_env(target, &mut build_env);
 
     // Build cargo command
-    let mut cmd = build_cargo_command(target, args, cross_env, skip_target_arg);
+    let mut cmd = build_cargo_command(target, args, cross_env, skip_target_arg, config.as_deref());
+    if config.is_some() {
+        // The value of the variable is part of the entry of the configuration
+        cmd.env_remove(rustflags::target_var(target, "RUSTFLAGS"));
+    }
 
     // Set environment variables
     cmd.envs(&build_env);
@@ -71,12 +82,6 @@ pub fn build_cargo_env(
         add_host_config_env(&mut env);
     }
 
-    // Build RUSTFLAGS
-    let rustflags = build_rustflags(args, cross_env);
-    if !rustflags.is_empty() {
-        env.insert("RUSTFLAGS".to_string(), rustflags);
-    }
-
     // Add the configured rustc wrapper
     add_wrapper_env(&mut env, args);
 
@@ -95,6 +100,21 @@ pub fn build_cargo_env(
     }
 
     Ok(env)
+}
+
+/// The rustflags cargo-cross adds, for a command that takes no `--config`
+pub fn add_rustflags(
+    target: &str,
+    args: &Args,
+    cross_env: &CrossEnv,
+    host: &HostPlatform,
+    skip_target_arg: bool,
+    env: &mut HashMap<String, String>,
+) -> Result<()> {
+    let passed = target_is_passed(args, skip_target_arg);
+    let rustflags = resolve_rustflags(target, args, cross_env, host, passed)?;
+    rustflags.apply_env_without_config(target, env);
+    Ok(())
 }
 
 fn maybe_add_cmake_toolchain_env(
@@ -143,49 +163,31 @@ fn infer_generic_cmake_toolchain(os: Os, cross_env: &CrossEnv) -> Option<CMakeTo
     Some(CMakeToolchain::Generic)
 }
 
-/// Build RUSTFLAGS string
-fn build_rustflags(args: &Args, cross_env: &CrossEnv) -> String {
-    let mut rustflags = std::env::var("RUSTFLAGS").unwrap_or_default();
+/// Whether cargo-cross passes the target to cargo
+fn target_is_passed(args: &Args, skip_target_arg: bool) -> bool {
+    !skip_target_arg && !args.no_cargo_target
+}
 
-    // Add cross_env rustflags
-    if let Some(ref flags) = cross_env.rustflags_string() {
-        append_flag(&mut rustflags, flags);
-    }
-
-    // Add CRT static flag
-    if let Some(crt_static) = args.crt_static {
-        let flag = if crt_static {
-            "-C target-feature=+crt-static"
-        } else {
-            "-C target-feature=-crt-static"
-        };
-        append_flag(&mut rustflags, flag);
-    }
-
-    // Add panic=immediate-abort flag
-    if args.panic_immediate_abort {
-        append_flag(&mut rustflags, "-Zunstable-options -Cpanic=immediate-abort");
-    }
-
-    // Add fmt-debug flag
-    if let Some(ref fmt_debug) = args.fmt_debug {
-        append_flag(&mut rustflags, &format!("-Zfmt-debug={fmt_debug}"));
-    }
-
-    // Add location-detail flag
-    if let Some(ref location_detail) = args.location_detail {
-        append_flag(
-            &mut rustflags,
-            &format!("-Zlocation-detail={location_detail}"),
-        );
-    }
-
-    // Add additional rustflags from command line
-    for flag in &args.rustflags {
-        append_flag(&mut rustflags, flag);
-    }
-
-    rustflags
+/// The rustflags cargo-cross adds to a build, decided from the environment
+/// and from the configuration of cargo in the working directory of cargo
+pub fn resolve_rustflags(
+    target: &str,
+    args: &Args,
+    cross_env: &CrossEnv,
+    host: &HostPlatform,
+    target_is_passed: bool,
+) -> Result<Rustflags> {
+    let cwd = rustflags::config_dir(args.cargo_cwd.as_deref())?;
+    let vars: HashMap<OsString, OsString> = std::env::vars_os().collect();
+    rustflags::resolve(
+        target,
+        args,
+        cross_env,
+        target_is_passed,
+        &cwd,
+        &host.triple,
+        &vars,
+    )
 }
 
 /// Add host config environment variables for same-target builds
@@ -282,12 +284,14 @@ fn add_compiler_flags_env(env: &mut HashMap<String, String>, args: &Args, target
     }
 }
 
-/// Build the cargo command with all arguments
+/// Build the cargo command with all arguments; `config` is a `--config`
+/// argument cargo-cross adds next to those of the user
 fn build_cargo_command(
     target: &str,
     args: &Args,
     cross_env: &CrossEnv,
     skip_target_arg: bool,
+    config: Option<&str>,
 ) -> TokioCommand {
     let mut cmd = TokioCommand::new("cargo");
 
@@ -311,6 +315,9 @@ fn build_cargo_command(
 
     // --config flags
     for config in &args.cargo_config {
+        cmd.arg("--config").arg(config);
+    }
+    if let Some(config) = config {
         cmd.arg("--config").arg(config);
     }
 
@@ -536,14 +543,6 @@ fn add_build_config_args(cmd: &mut TokioCommand, args: &Args) {
     }
 }
 
-/// Helper to append a flag to a space-separated string
-fn append_flag(flags: &mut String, flag: &str) {
-    if !flags.is_empty() {
-        flags.push(' ');
-    }
-    flags.push_str(flag);
-}
-
 /// Print environment variables
 fn print_env_vars(env: &HashMap<String, String>) {
     if env.is_empty() {
@@ -689,8 +688,13 @@ mod tests {
             cross_compiler_dir: std::env::temp_dir(),
             build,
         };
-        let command =
-            build_cargo_command("x86_64-unknown-linux-gnu", &args, &CrossEnv::new(), true);
+        let command = build_cargo_command(
+            "x86_64-unknown-linux-gnu",
+            &args,
+            &CrossEnv::new(),
+            true,
+            None,
+        );
         format_command_from_cmd(&command)
     }
 
@@ -815,32 +819,6 @@ mod tests {
             Some("custom-linker")
         );
         assert!(!env.keys().any(|key| key.contains(".JSON")));
-    }
-
-    #[test]
-    fn test_append_flag_empty() {
-        let mut flags = String::new();
-        append_flag(&mut flags, "-C opt-level=3");
-        assert_eq!(flags, "-C opt-level=3");
-    }
-
-    #[test]
-    fn test_append_flag_non_empty() {
-        let mut flags = String::from("-C opt-level=3");
-        append_flag(&mut flags, "-C target-feature=+crt-static");
-        assert_eq!(flags, "-C opt-level=3 -C target-feature=+crt-static");
-    }
-
-    #[test]
-    fn test_append_flag_multiple() {
-        let mut flags = String::new();
-        append_flag(&mut flags, "-C opt-level=3");
-        append_flag(&mut flags, "-C target-feature=+crt-static");
-        append_flag(&mut flags, "-Z build-std");
-        assert_eq!(
-            flags,
-            "-C opt-level=3 -C target-feature=+crt-static -Z build-std"
-        );
     }
 
     #[test]

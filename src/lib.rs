@@ -16,6 +16,7 @@ pub mod env;
 pub mod error;
 pub mod platform;
 pub mod runner;
+pub mod rustflags;
 
 pub use cli::{parse_args, Args, Command};
 pub use config::{get_target_config, HostPlatform, TargetConfig};
