@@ -253,6 +253,14 @@ jobs:
             targets: |
               x86_64-unknown-freebsd
               powerpc-unknown-freebsd
+          # MinGW on its own host: the C++ runtime is part of the binary,
+          # so the executables run there
+          - os: windows-latest
+            name: windows-gnu
+            run: true
+            targets: |
+              x86_64-pc-windows-gnu
+              i686-pc-windows-gnu
           - os: ubuntu-24.04
             name: netbsd
             targets: |
@@ -296,6 +304,28 @@ jobs:
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
           skip-cache: true
+
+      - name: Build the crate with a CMake dependency
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cmake
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
+          skip-cache: true
+
+      # An executable of a Windows target starts on a machine without the
+      # toolchain only when it needs no runtime library of the toolchain
+      - name: Run the executables of the Windows targets
+        if: matrix.run
+        shell: bash
+        run: |
+          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake}; do
+            for exe in "$dir"/target/*/release/*.exe; do
+              "$exe"
+            done
+          done
 
   # Test SDK versions on Linux x86_64
   test-sdk-versions:
@@ -368,8 +398,6 @@ jobs:
           - x86_64-pc-windows-gnu
           - x86_64-unknown-freebsd
         part: [0, 1]
-    env:
-      PROJECTS_WORK: ${{ runner.temp }}/projects
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -402,11 +430,12 @@ jobs:
         if: always()
         shell: bash
         run: |
-          [ -f "$PROJECTS_WORK/results.tsv" ] || exit 0
+          results=$RUNNER_TEMP/cargo-cross-projects/results.tsv
+          [ -f "$results" ] || exit 0
           {
             echo "| Project | Ref | Result | Seconds | Executables |"
             echo "| --- | --- | --- | --- | --- |"
-            awk -F'\t' '{ printf "| %s | %s | %s | %s | %s |\n", $1, $2, $4, $5, $6 }' "$PROJECTS_WORK/results.tsv"
+            awk -F'\t' '{ printf "| %s | %s | %s | %s | %s |\n", $1, $2, $4, $5, $6 }' "$results"
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the build logs
@@ -414,5 +443,5 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: projects-${{ matrix.os }}-${{ matrix.target }}-${{ matrix.part }}
-          path: ${{ env.PROJECTS_WORK }}/log
+          path: ${{ runner.temp }}/cargo-cross-projects/log
           if-no-files-found: ignore
