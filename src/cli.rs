@@ -867,10 +867,6 @@ Control when colored output is used. Valid: auto (default), always, never"
     )]
     pub color: Option<String>,
 
-    /// Output the build plan in JSON (requires nightly)
-    #[arg(long, env = "BUILD_PLAN", hide = true, help_heading = "Output Options")]
-    pub build_plan: bool,
-
     /// Output the build graph in JSON (requires nightly)
     #[arg(long, env = "UNIT_GRAPH", help_heading = "Output Options")]
     pub unit_graph: bool,

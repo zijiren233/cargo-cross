@@ -296,10 +296,6 @@ inputs:
   color:
     description: "Control when colored output is used (auto, always, never)"
     required: false
-  build-plan:
-    description: "Outputs a series of JSON messages (unstable, requires nightly)"
-    required: false
-    default: "false"
   timings:
     description: "Output information about compilation timing"
     required: false
@@ -409,7 +405,6 @@ runs:
         FUTURE_INCOMPAT_REPORT: ${{ inputs.future-incompat-report == 'true' && 'true' || '' }}
         ARTIFACT_DIR: ${{ inputs.artifact-dir }}
         COLOR: ${{ inputs.color }}
-        BUILD_PLAN: ${{ inputs.build-plan == 'true' && 'true' || '' }}
         TIMINGS: ${{ inputs.timings }}
         CARGO_CWD: ${{ inputs.cargo-cwd }}
         MANIFEST_PATH: ${{ inputs.manifest-path }}

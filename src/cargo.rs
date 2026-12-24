@@ -478,9 +478,6 @@ fn add_output_args(cmd: &mut TokioCommand, args: &Args) {
     if let Some(ref color) = args.color {
         cmd.arg("--color").arg(color);
     }
-    if args.build_plan {
-        cmd.arg("--build-plan");
-    }
     if args.unit_graph {
         cmd.arg("--unit-graph");
     }
