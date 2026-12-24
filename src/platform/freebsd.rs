@@ -3,7 +3,7 @@
 use crate::cli::Args;
 use crate::color;
 use crate::config::{Arch, HostPlatform, TargetConfig};
-use crate::env::{link_static_libgcc, set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
+use crate::env::{add_gcc_lib_dir, link_static_libgcc, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
 use crate::platform::{
     link_libcxx_script, link_target_tools, setup_cmake, setup_cross_compile_prefix,
@@ -91,7 +91,13 @@ pub async fn setup(
     {
         env.add_library_search(dir);
     }
-    set_gcc_lib_paths(&mut env, &compiler_dir, &bin_prefix);
+    // The library directory of GCC for rustc. The sysroot stays off the search
+    // path of rustc: its static libraries are not position independent, and
+    // rustc puts a library that a crate links without naming its kind into
+    // the rlib of the crate when it finds the static one, whereupon the linker
+    // of a PIE executable rejects it. The driver of gcc finds the libraries of
+    // the sysroot by itself and picks the shared ones
+    add_gcc_lib_dir(&mut env, &compiler_dir, &bin_prefix);
     link_static_libgcc(&mut env);
     compile_position_independent_code(&mut env);
 

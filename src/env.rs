@@ -337,6 +337,17 @@ impl CrossEnv {
 
 /// Set GCC library search paths for rustc
 pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix: &str) {
+    add_gcc_lib_dir(env, compiler_dir, target_prefix);
+
+    // Add target library directory
+    let target_lib = compiler_dir.join(target_prefix).join("lib");
+    if target_lib.exists() {
+        env.add_library_search(target_lib);
+    }
+}
+
+/// Put the library directory of GCC in the search path of rustc
+pub fn add_gcc_lib_dir(env: &mut CrossEnv, compiler_dir: &Path, target_prefix: &str) {
     // The library directory of GCC comes first, as in the search order of
     // the gcc driver. The sysroot of FreeBSD holds a libgcc.a of its own, a
     // link to libcompiler_rt.a without the helper routines of GCC such as
@@ -350,12 +361,6 @@ pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix:
                 break;
             }
         }
-    }
-
-    // Add target library directory
-    let target_lib = compiler_dir.join(target_prefix).join("lib");
-    if target_lib.exists() {
-        env.add_library_search(target_lib);
     }
 }
 
