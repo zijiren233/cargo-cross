@@ -260,13 +260,11 @@ impl CrossEnv {
 
 /// Set GCC library search paths for rustc
 pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix: &str) {
-    // Add target library directory
-    let target_lib = compiler_dir.join(target_prefix).join("lib");
-    if target_lib.exists() {
-        env.add_rustflag(format!("-L {}", target_lib.display()));
-    }
-
-    // Add GCC library directory (find the version directory)
+    // The library directory of GCC comes first, as in the search order of
+    // the gcc driver. The sysroot of FreeBSD holds a libgcc.a of its own, a
+    // link to libcompiler_rt.a without the helper routines of GCC such as
+    // the register save and restore routines of PowerPC; searched first it
+    // is what -lgcc picks, and C code of GCC fails to link.
     let gcc_lib_base = compiler_dir.join("lib").join("gcc").join(target_prefix);
     if let Ok(entries) = std::fs::read_dir(&gcc_lib_base) {
         for entry in entries.filter_map(std::result::Result::ok) {
@@ -275,6 +273,12 @@ pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix:
                 break;
             }
         }
+    }
+
+    // Add target library directory
+    let target_lib = compiler_dir.join(target_prefix).join("lib");
+    if target_lib.exists() {
+        env.add_rustflag(format!("-L {}", target_lib.display()));
     }
 }
 
@@ -390,5 +394,27 @@ mod tests {
         assert!(!vars.contains_key("CMAKE_CXX_COMPILER"));
         assert!(!vars.contains_key("CMAKE_AR"));
         assert!(vars.contains_key("CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER"));
+    }
+
+    #[test]
+    fn test_the_library_directory_of_gcc_precedes_the_sysroot() {
+        let root =
+            std::env::temp_dir().join(format!("cargo-cross-lib-paths-{}", std::process::id()));
+        let gcc_lib = root.join("lib/gcc/powerpc-unknown-freebsd13/16.2.0");
+        let target_lib = root.join("powerpc-unknown-freebsd13/lib");
+        std::fs::create_dir_all(&gcc_lib).unwrap();
+        std::fs::create_dir_all(&target_lib).unwrap();
+
+        let mut env = CrossEnv::new();
+        set_gcc_lib_paths(&mut env, &root, "powerpc-unknown-freebsd13");
+        let _ = std::fs::remove_dir_all(&root);
+
+        assert_eq!(
+            env.rustflags,
+            [
+                format!("-L {}", gcc_lib.display()),
+                format!("-L {}", target_lib.display()),
+            ]
+        );
     }
 }
