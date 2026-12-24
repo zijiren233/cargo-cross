@@ -202,14 +202,59 @@ jobs:
             fi
           done <<< "${{ matrix.target }}"
 
-  # Crates with a C and a C++ dependency on the toolchains that bring their own runtime or SDK
+  # Crates with a C and a C++ dependency: on the toolchains that bring their own
+  # runtime or SDK, and on targets of GCC where the C code meets the sysroot
   test-toolchain-crates:
-    name: Test toolchain crates on ${{ matrix.os }}
+    name: Test toolchain crates on ${{ matrix.os }} (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15]
+        include:
+          - os: ubuntu-24.04
+            name: windows-llvm
+            targets: |
+              x86_64-pc-windows-gnullvm
+              aarch64-pc-windows-gnullvm
+          - os: ubuntu-24.04
+            name: msvc
+            license: true
+            targets: |
+              x86_64-pc-windows-msvc
+              aarch64-pc-windows-msvc
+          - os: macos-15
+            name: windows-llvm
+            targets: |
+              x86_64-pc-windows-gnullvm
+              aarch64-pc-windows-gnullvm
+          - os: macos-15
+            name: msvc
+            license: true
+            targets: |
+              x86_64-pc-windows-msvc
+              aarch64-pc-windows-msvc
+          # 32-bit PowerPC goes through the linker wrapper and the libgcc of GCC
+          - os: ubuntu-24.04
+            name: freebsd
+            targets: |
+              x86_64-unknown-freebsd
+              powerpc-unknown-freebsd
+          # The batch file of the linker wrapper on a Windows host
+          - os: windows-latest
+            name: freebsd
+            targets: |
+              x86_64-unknown-freebsd
+              powerpc-unknown-freebsd
+          - os: ubuntu-24.04
+            name: netbsd
+            targets: |
+              x86_64-unknown-netbsd
+              sparc64-unknown-netbsd
+          - os: ubuntu-24.04
+            name: linux
+            targets: |
+              x86_64-unknown-linux-musl
+              aarch64-unknown-linux-gnu
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -220,12 +265,8 @@ jobs:
           command: build
           toolchain: nightly
           working-directory: tests/fixtures/hello
-          target: |
-            x86_64-pc-windows-gnullvm
-            aarch64-pc-windows-gnullvm
-            x86_64-pc-windows-msvc
-            aarch64-pc-windows-msvc
-          accept-license: true
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
           skip-cache: true
 
       - name: Build the crate with a C dependency
@@ -234,12 +275,8 @@ jobs:
           command: build
           toolchain: nightly
           working-directory: tests/fixtures/hello-cc
-          target: |
-            x86_64-pc-windows-gnullvm
-            aarch64-pc-windows-gnullvm
-            x86_64-pc-windows-msvc
-            aarch64-pc-windows-msvc
-          accept-license: true
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
           skip-cache: true
 
       - name: Build the crate with a C++ dependency
@@ -248,12 +285,8 @@ jobs:
           command: build
           toolchain: nightly
           working-directory: tests/fixtures/hello-cpp
-          target: |
-            x86_64-pc-windows-gnullvm
-            aarch64-pc-windows-gnullvm
-            x86_64-pc-windows-msvc
-            aarch64-pc-windows-msvc
-          accept-license: true
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
           skip-cache: true
 
   # Test SDK versions on Linux x86_64
