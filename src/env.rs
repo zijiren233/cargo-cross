@@ -309,7 +309,11 @@ pub fn setup_sysroot_env(
 
     let target_underscores = rust_target.replace('-', "_");
 
-    // Build clang args: --sysroot plus any additional GCC internal include dirs
+    // Build clang args: --sysroot plus any additional GCC internal include dirs.
+    // The include directories go in as system directories: clang takes its
+    // own stddef.h and stdarg.h ahead of the ones of GCC, which include them
+    // next. As ordinary directories the ones of GCC come first, and with a
+    // libclang of another release than GCC max_align_t is defined twice.
     let mut clang_args = vec![format!("--sysroot={}", sysroot.display())];
 
     // Find GCC internal include directory (contains mm_malloc.h, stddef.h, etc.)
@@ -318,7 +322,7 @@ pub fn setup_sysroot_env(
         for entry in entries.filter_map(std::result::Result::ok) {
             let include_dir = entry.path().join("include");
             if include_dir.exists() {
-                clang_args.push(format!("-I{}", include_dir.display()));
+                clang_args.push(format!("-isystem{}", include_dir.display()));
                 break;
             }
         }
@@ -329,15 +333,19 @@ pub fn setup_sysroot_env(
     let include = sysroot.join("include");
 
     if usr_include.exists() {
-        clang_args.push(format!("-I{}", usr_include.display()));
+        clang_args.push(format!("-isystem{}", usr_include.display()));
     } else if include.exists() {
-        clang_args.push(format!("-I{}", include.display()));
+        clang_args.push(format!("-isystem{}", include.display()));
     }
 
-    env.set_env(
-        format!("BINDGEN_EXTRA_CLANG_ARGS_{target_underscores}"),
-        clang_args.join(" "),
-    );
+    let key = format!("BINDGEN_EXTRA_CLANG_ARGS_{target_underscores}");
+    let args = clang_args.join(" ");
+    // The arguments of the user follow: a later argument wins
+    let args = match std::env::var_os(&key).filter(|value| !value.is_empty()) {
+        Some(user) => format!("{args} {}", user.to_string_lossy()),
+        None => args,
+    };
+    env.set_env(key, args);
 }
 
 /// Get standard build-std crates configuration
@@ -432,5 +440,40 @@ mod tests {
                 "-Clink-arg=-lgcc".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn test_the_include_directories_of_bindgen_are_system_directories() {
+        let root = std::env::temp_dir().join(format!("cargo-cross-bindgen-{}", std::process::id()));
+        let prefix = "x86_64-w64-mingw32";
+        let gcc_include = root.join("lib/gcc").join(prefix).join("16.2.0/include");
+        let sysroot_include = root.join(prefix).join("include");
+        std::fs::create_dir_all(&gcc_include).unwrap();
+        std::fs::create_dir_all(&sysroot_include).unwrap();
+        let key = "BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_gnu";
+
+        let mut env = CrossEnv::new();
+        setup_sysroot_env(&mut env, &root, prefix, "x86_64-pc-windows-gnu");
+        let args = env.extra_env.get(key).unwrap();
+        assert!(
+            args.starts_with(&format!("--sysroot={}", root.join(prefix).display())),
+            "{args}"
+        );
+        assert!(
+            args.contains(&format!("-isystem{}", gcc_include.display())),
+            "{args}"
+        );
+        assert!(
+            args.ends_with(&format!("-isystem{}", sysroot_include.display())),
+            "{args}"
+        );
+
+        // The arguments of the user follow
+        std::env::set_var(key, "-DUSER=1");
+        setup_sysroot_env(&mut env, &root, prefix, "x86_64-pc-windows-gnu");
+        std::env::remove_var(key);
+        assert!(env.extra_env.get(key).unwrap().ends_with(" -DUSER=1"));
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 }
