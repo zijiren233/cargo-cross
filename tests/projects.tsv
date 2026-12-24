@@ -1,0 +1,25 @@
+# name	repository	ref	crate directory	arguments for cargo build	executables
+# Executables are relative to target/<triple>/release: empty means every
+# executable of that directory, a dash a library whose build alone counts.
+bat	https://github.com/sharkdp/bat	v0.27.0	.
+git-delta	https://github.com/dandavison/delta	0.25.0	.	--bin delta
+gitui	https://github.com/extrawurst/gitui	v0.28.1	.
+jj	https://github.com/jj-vcs/jj	v0.48.0	.
+starship	https://github.com/starship/starship	v1.28.1	.
+ripgrep	https://github.com/BurntSushi/ripgrep	16.0.0	.
+sccache	https://github.com/mozilla/sccache	v0.23.0	.
+xh	https://github.com/ducaale/xh	v0.26.3	.
+sqlx-cli	https://github.com/launchbadge/sqlx	v0.9.1	.	-p sqlx-cli --bin sqlx --no-default-features --features postgres,sqlite,mysql,rustls,completions,sqlx-toml
+tantivy	https://github.com/quickwit-oss/tantivy	0.26.1	.	-p tantivy	-
+diesel-cli	https://github.com/diesel-rs/diesel	v2.4.1	.	-p diesel_cli --bin diesel --no-default-features --features sqlite-bundled
+maturin	https://github.com/PyO3/maturin	v1.17.0	.
+wasmtime	https://github.com/bytecodealliance/wasmtime	v52.0.1	.	--bin wasmtime
+rav1e	https://github.com/xiph/rav1e	v0.8.1	.
+quiche	https://github.com/cloudflare/quiche	0.30.2	.	-p quiche	-
+rdkafka	https://github.com/fede1024/rust-rdkafka	v0.40.0	.	--example metadata --features cmake-build	examples/metadata
+rustup	https://github.com/rust-lang/rustup	1.29.4	.	--features vendored-openssl
+cargo	https://github.com/rust-lang/cargo	rust-1.100.0	.	--features all-static
+nu	https://github.com/nushell/nushell	0.118.0	.	--features static-link-openssl
+uv	https://github.com/astral-sh/uv	0.14.0	.
+ruff	https://github.com/astral-sh/ruff	0.17.8	.
+zola	https://github.com/getzola/zola	v0.23.6	.

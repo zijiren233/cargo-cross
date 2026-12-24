@@ -6,6 +6,14 @@ on:
   pull_request:
     branches: ["*"]
   workflow_dispatch:
+    inputs:
+      projects:
+        description: Also build the real projects of tests/projects.tsv
+        type: boolean
+        default: false
+  # The whole suite nightly, the real projects included
+  schedule:
+    - cron: "0 18 * * *"
 
 jobs:
   # Test cross-compilation on Linux and macOS
@@ -343,3 +351,68 @@ jobs:
             echo "✗ $file not found"
             exit 1
           fi
+
+  # Real projects with native code, built by the binary of this repository on
+  # request and nightly; the table of the projects is tests/projects.tsv
+  test-projects:
+    name: Test projects on ${{ matrix.os }} (${{ matrix.target }}, part ${{ matrix.part }})
+    if: github.event_name == 'schedule' || inputs.projects
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-latest]
+        target:
+          - x86_64-unknown-linux-musl
+          - x86_64-unknown-linux-gnu
+          - x86_64-pc-windows-gnu
+          - x86_64-unknown-freebsd
+        part: [0, 1]
+    env:
+      PROJECTS_WORK: ${{ runner.temp }}/projects
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install nasm (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm
+
+      - name: Install nasm (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm
+
+      - name: Install nasm (Windows)
+        if: runner.os == 'Windows'
+        uses: ilammy/setup-nasm@v1
+
+      - name: Build cargo-cross
+        uses: ./
+        with:
+          command: build
+          profile: release
+          toolchain: stable
+          skip-cache: true
+
+      - name: Build the projects
+        shell: bash
+        run: scripts/test-projects.sh --group ${{ matrix.part }}/2 ${{ matrix.target }}
+
+      - name: Report the results
+        if: always()
+        shell: bash
+        run: |
+          [ -f "$PROJECTS_WORK/results.tsv" ] || exit 0
+          {
+            echo "| Project | Ref | Result | Seconds | Executables |"
+            echo "| --- | --- | --- | --- | --- |"
+            awk -F'\t' '{ printf "| %s | %s | %s | %s | %s |\n", $1, $2, $4, $5, $6 }' "$PROJECTS_WORK/results.tsv"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the build logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: projects-${{ matrix.os }}-${{ matrix.target }}-${{ matrix.part }}
+          path: ${{ env.PROJECTS_WORK }}/log
+          if-no-files-found: ignore

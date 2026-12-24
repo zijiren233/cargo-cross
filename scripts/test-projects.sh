@@ -1,0 +1,142 @@
+#!/usr/bin/env bash
+# Build real projects with cargo-cross and check their executables.
+#
+#   scripts/test-projects.sh [--list] [--group <i>/<n>] [--only <name>[,<name>...]] <target>...
+#
+# The projects come from tests/projects.tsv, one per line, columns separated
+# by a tab: name, repository, ref, crate directory, arguments for cargo build,
+# and the executables expected in target/<triple>/release, separated by
+# spaces. The last column is empty when every executable of that directory
+# counts as built, and a dash for a library, where the build alone counts.
+#
+# Every project is cloned once, built for every target in turn, and its
+# target directory is removed after the build. The build log of a project is
+# kept in <work>/log, the results in <work>/results.tsv, and the first error
+# lines of a failed build go to the standard output. The exit status is the
+# number of failed builds, capped at 125.
+#
+# Environment:
+#   CARGO_CROSS_BIN     cargo-cross binary, default target/release/cargo-cross
+#   PROJECTS_WORK       clones, logs, results and toolchains, default under
+#                       the temp directory of the host
+#   CROSS_COMPILER_DIR  toolchains, default <work>/toolchains
+#   RUSTUP_TOOLCHAIN    Rust toolchain passed to cargo-cross, default stable
+set -u
+
+here=$(cd "$(dirname "$0")" && pwd)
+bin=${CARGO_CROSS_BIN:-$here/../target/release/cargo-cross}
+work=${PROJECTS_WORK:-${RUNNER_TEMP:-/tmp}/cargo-cross-projects}
+export CROSS_COMPILER_DIR=${CROSS_COMPILER_DIR:-$work/toolchains}
+toolchain=${RUSTUP_TOOLCHAIN:-stable}
+table=$here/../tests/projects.tsv
+group= only= list=
+
+usage() { sed -n '4s/^# *//p' "$0"; exit 2; }
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --group) group=$2; shift 2 ;;
+    --only) only=${2//,/ }; shift 2 ;;
+    --list) list=1; shift ;;
+    -*) usage ;;
+    *) break ;;
+  esac
+done
+[ $# -gt 0 ] || usage
+case "$group" in ""|[0-9]*/[0-9]*) ;; *) echo "--group wants <i>/<n>" >&2; exit 2 ;; esac
+
+mkdir -p "$work/src" "$work/log"
+
+# The projects of the table as they are selected: a line per project
+selected() {
+  local line name idx=0
+  while IFS=$'\t' read -r name _ || [ -n "$name" ]; do
+    case "$name" in ''|'#'*) continue ;; esac
+    if [ -z "$only" ] || [[ " $only " == *" $name "* ]]; then
+      if [ -z "$group" ] || [ $((idx % ${group#*/})) -eq "${group%/*}" ]; then
+        echo "$name"
+      fi
+      idx=$((idx + 1))
+    fi
+  done < "$table"
+}
+
+row() { grep -m1 "^$1"$'\t' "$table"; }
+
+# The executables of a release directory for a target: those of the table,
+# or every one found there
+artifacts() {
+  local rel=$1 listed=$2 exe=$3 f b
+  if [ -n "$listed" ]; then
+    for b in $listed; do echo "$b"; done
+    return
+  fi
+  for f in "$rel"/*; do
+    [ -f "$f" ] || continue
+    b=${f##*/}
+    if [ -n "$exe" ]; then
+      case "$b" in *"$exe") echo "${b%"$exe"}" ;; esac
+    else
+      # An executable has no extension there
+      case "$b" in *.*) ;; *) [ -x "$f" ] && echo "$b" ;; esac
+    fi
+  done
+}
+
+run() { # run <name> <target>
+  local name=$1 t=$2 repo ref dir args bins
+  IFS=$'\t' read -r _ repo ref dir args bins <<< "$(row "$name")"
+  local src=$work/src/$name cd=$work/src/$name/$dir log=$work/log/$name-$t.log
+  # Clone when the source is not there yet or was taken from another ref
+  if [ "$(cat "$work/src/$name.ref" 2>/dev/null)" != "$ref" ]; then
+    rm -rf "$src"
+    git -c advice.detachedHead=false clone -q --depth 1 --shallow-submodules --recurse-submodules \
+      --branch "$ref" "$repo" "$src" 2>&1 | tail -n 3
+    echo "$ref" > "$work/src/$name.ref"
+  fi
+  local rel=${CARGO_TARGET_DIR:-$cd/target}/$t/release
+  rm -rf "${CARGO_TARGET_DIR:-$cd/target}"
+  echo "== $name ($ref) -> $t"
+  local start=$SECONDS rc
+  (cd "$cd" && "$bin" build --release --toolchain "$toolchain" --target "$t" $args) > "$log" 2>&1
+  rc=$?
+  # The executables of the Windows targets end in .exe
+  local exe=
+  case "$t" in *windows*) exe=.exe ;; esac
+  local info= b f
+  if [ "$bins" = - ]; then
+    info="library; "
+  else
+    for b in $(artifacts "$rel" "$bins" "$exe"); do
+      f=$rel/$b$exe
+      if [ -f "$f" ]; then
+        info+="$b $(du -h "$f" | cut -f1); "
+      else
+        info+="MISSING $b; "
+        [ $rc -eq 0 ] && rc=3
+      fi
+    done
+  fi
+  if [ $rc -eq 0 ] && [ -z "$info" ]; then
+    rc=3; info="no executable in ${rel#$work/}; "
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$ref" "$t" "$([ $rc -eq 0 ] && echo ok || echo FAIL)" \
+    "$((SECONDS - start))" "$info" | tee -a "$work/results.tsv"
+  [ $rc -eq 0 ] || grep -n -m 12 -E 'error(\[E[0-9]+\])?:|panicked|Could not|cannot find|not found|No such file|undefined reference' \
+    "$log" | cut -c1-240 | sed 's/^/   /'
+  rm -rf "${CARGO_TARGET_DIR:-$cd/target}"
+  [ $rc -eq 0 ] || return 1
+}
+
+failures=0
+for t in "$@"; do
+  while read -r name; do
+    if [ -n "$list" ]; then echo "$name -> $t"; continue; fi
+    run "$name" "$t" || failures=$((failures + 1))
+  done < <(selected)
+done
+[ -n "$list" ] && exit 0
+
+echo "$failures failed"
+[ "$failures" -lt 125 ] || failures=125
+exit "$failures"
