@@ -4,7 +4,7 @@ use crate::cli::Args;
 use crate::color;
 use crate::config::{Arch, HostPlatform, TargetConfig};
 use crate::env::{
-    compile_position_independent_code, link_static_libgcc, set_gcc_lib_paths, setup_sysroot_env,
+    add_gcc_lib_dir, compile_position_independent_code, link_static_libgcc, setup_sysroot_env,
     CrossEnv,
 };
 use crate::error::{CrossError, Result};
@@ -71,8 +71,12 @@ pub async fn setup(
         env.add_path(target_bin);
     }
 
-    // Add library search paths from gcc to rustc
-    set_gcc_lib_paths(&mut env, &compiler_dir, bin_prefix);
+    // The library directory of GCC for rustc. The sysroot stays off the search
+    // path of rustc, as with FreeBSD: a library that a build script links as
+    // static is taken from the sysroot when it is there under the same name,
+    // as libz-sys finds the libz.a of the system, which is not position
+    // independent
+    add_gcc_lib_dir(&mut env, &compiler_dir, bin_prefix);
     link_static_libgcc(&mut env);
     compile_position_independent_code(&mut env);
 
