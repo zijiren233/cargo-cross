@@ -1,6 +1,7 @@
 //! Platform-specific cross-compilation setup modules
 
 pub mod android;
+pub mod clang;
 pub mod darwin;
 pub mod freebsd;
 pub mod ios;

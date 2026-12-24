@@ -84,6 +84,30 @@ pub fn archive(host: &HostPlatform) -> (&'static str, Option<ArchiveFormat>) {
     }
 }
 
+/// URL of the clang package of a host platform, `clang-<platform>` in the
+/// release of the version itself; on Windows it is a zip named `clang-win-<arch>`
+#[must_use]
+pub fn clang_url(version: &str, platform: &str, extension: &str) -> String {
+    let package = match platform.strip_prefix("windows-") {
+        Some(arch) => format!("clang-win-{arch}"),
+        None => format!("clang-{platform}"),
+    };
+    format!(
+        "https://github.com/{RELEASES_REPOSITORY}/releases/download/{version}/{package}{extension}"
+    )
+}
+
+/// Download the clang toolchain of the cross-make version into `compiler_dir`
+pub async fn download_clang(args: &Args, host: &HostPlatform, compiler_dir: &Path) -> Result<()> {
+    let (extension, _) = archive(host);
+    let url = clang_url(
+        &args.cross_make_version,
+        &host.download_platform(),
+        extension,
+    );
+    crate::download::download_cross_compiler(compiler_dir, &url, args.github_proxy.as_deref()).await
+}
+
 /// Download the toolchain of a target into `compiler_dir`
 pub async fn download_toolchain(
     args: &Args,
@@ -180,6 +204,27 @@ mod tests {
         assert_eq!(
             url,
             "https://github.com/zijiren233/cross-make/releases/download/v0.8.2-windows-x86_64-mingw/i686-w64-mingw32-cross.zip"
+        );
+    }
+
+    #[test]
+    fn clang_packages_are_in_the_release_of_the_version() {
+        let base = "https://github.com/zijiren233/cross-make/releases/download/v0.8.2/";
+        assert_eq!(
+            clang_url("v0.8.2", "linux-x86_64", ".tgz"),
+            format!("{base}clang-linux-x86_64.tgz")
+        );
+        assert_eq!(
+            clang_url("v0.8.2", "darwin-aarch64", ".tgz"),
+            format!("{base}clang-darwin-aarch64.tgz")
+        );
+        assert_eq!(
+            clang_url("v0.8.2", "windows-x86_64", ".zip"),
+            format!("{base}clang-win-x86_64.zip")
+        );
+        assert_eq!(
+            clang_url("v0.8.2", "windows-aarch64", ".zip"),
+            format!("{base}clang-win-aarch64.zip")
         );
     }
 }
