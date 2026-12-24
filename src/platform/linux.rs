@@ -3,7 +3,7 @@
 use crate::cli::Args;
 use crate::color;
 use crate::config::{HostPlatform, Libc, TargetConfig, DEFAULT_GLIBC_VERSION};
-use crate::env::{set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
+use crate::env::{link_static_libgcc, set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::Result;
 use crate::platform::{
     get_linux_bin_prefix, get_linux_folder_name, setup_cmake, setup_cross_compile_prefix,
@@ -55,6 +55,7 @@ pub async fn setup(
 
     // Add library search paths from gcc to rustc
     set_gcc_lib_paths(&mut env, &compiler_dir, &bin_prefix);
+    link_static_libgcc(&mut env);
 
     // Set BINDGEN_EXTRA_CLANG_ARGS and C_INCLUDE_PATH for cross-compilation
     setup_sysroot_env(&mut env, &compiler_dir, &bin_prefix, rust_target);

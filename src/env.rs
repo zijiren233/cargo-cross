@@ -282,6 +282,15 @@ pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix:
     }
 }
 
+/// Link the static libgcc of the toolchain, which `set_gcc_lib_paths` puts
+/// in reach first. rustc passes -nodefaultlibs, so the gcc driver adds no
+/// library of its own, and C code of GCC may need a routine that only the
+/// static libgcc holds, as the register save and restore routines of 32-bit
+/// PowerPC
+pub fn link_static_libgcc(env: &mut CrossEnv) {
+    env.add_rustflag("-Clink-arg=-lgcc");
+}
+
 /// Setup `BINDGEN_EXTRA_CLANG_ARGS` and related environment variables for cross-compilation sysroot
 pub fn setup_sysroot_env(
     env: &mut CrossEnv,
@@ -397,7 +406,7 @@ mod tests {
     }
 
     #[test]
-    fn test_the_library_directory_of_gcc_precedes_the_sysroot() {
+    fn test_the_static_libgcc_comes_from_the_directory_of_gcc() {
         let root =
             std::env::temp_dir().join(format!("cargo-cross-lib-paths-{}", std::process::id()));
         let gcc_lib = root.join("lib/gcc/powerpc-unknown-freebsd13/16.2.0");
@@ -407,6 +416,7 @@ mod tests {
 
         let mut env = CrossEnv::new();
         set_gcc_lib_paths(&mut env, &root, "powerpc-unknown-freebsd13");
+        link_static_libgcc(&mut env);
         let _ = std::fs::remove_dir_all(&root);
 
         assert_eq!(
@@ -414,6 +424,7 @@ mod tests {
             [
                 format!("-L {}", gcc_lib.display()),
                 format!("-L {}", target_lib.display()),
+                "-Clink-arg=-lgcc".to_string(),
             ]
         );
     }
