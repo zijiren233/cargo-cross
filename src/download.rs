@@ -94,6 +94,17 @@ fn is_retryable_error(err: &reqwest::Error) -> bool {
         || (err.is_status() && err.status().is_some_and(|s| s.is_server_error()))
 }
 
+/// The delay before a retry: it doubles with every attempt, and it is short
+/// in the tests, which fail on purpose
+fn retry_delay(attempt: u32) -> Duration {
+    let initial = if cfg!(test) {
+        Duration::from_millis(10)
+    } else {
+        INITIAL_RETRY_DELAY
+    };
+    initial * 2_u32.pow(attempt - 1)
+}
+
 /// Send HTTP GET request with automatic retry on transient failures
 async fn send_request_with_retry(client: &reqwest::Client, url: &str) -> Result<reqwest::Response> {
     send_request_with_retry_range(client, url, None).await
@@ -109,8 +120,7 @@ async fn send_request_with_retry_range(
 
     for attempt in 0..=MAX_RETRIES {
         if attempt > 0 {
-            let delay = INITIAL_RETRY_DELAY * 2_u32.pow(attempt - 1);
-            tokio::time::sleep(delay).await;
+            tokio::time::sleep(retry_delay(attempt)).await;
         }
 
         let mut request = client.get(url);
@@ -126,8 +136,12 @@ async fn send_request_with_retry_range(
             Ok(response) => {
                 let status = response.status();
 
-                // Accept both 200 (full content) and 206 (partial content)
-                if status.is_success() || status == reqwest::StatusCode::PARTIAL_CONTENT {
+                // A server that gets a range beyond the content answers 416; the
+                // caller decides whether the partial file is complete
+                if status.is_success()
+                    || status == reqwest::StatusCode::PARTIAL_CONTENT
+                    || status == reqwest::StatusCode::RANGE_NOT_SATISFIABLE
+                {
                     return Ok(response);
                 }
 
@@ -153,64 +167,109 @@ async fn send_request_with_retry_range(
 }
 
 /// Download to file with resume support and automatic retry
+///
+/// A partial file of an earlier attempt is completed: the request asks for
+/// the rest of the content. Servers differ in what they answer, and each
+/// answer has to keep the file whole: the rest (206), the whole content (200,
+/// the partial file starts over), or nothing (416, the partial file already
+/// holds everything). A body that ends before the announced last byte is an
+/// attempt that failed, like a broken connection.
 async fn download_with_resume(
     client: &reqwest::Client,
     url: &str,
     file_path: &Path,
     pb: &ProgressBar,
     already_downloaded: u64,
+    total_size: Option<u64>,
 ) -> Result<()> {
     // Set initial position if resuming
-    if already_downloaded > 0 {
-        pb.set_position(already_downloaded);
-    }
+    pb.set_position(already_downloaded);
 
     let mut downloaded = already_downloaded;
     let mut attempt = 0;
     'retry: loop {
         let response = send_request_with_retry_range(client, url, Some(downloaded)).await?;
 
-        // Open file in append mode or create if doesn't exist
-        let mut file = if downloaded > 0 {
+        if response.status() == reqwest::StatusCode::RANGE_NOT_SATISFIABLE {
+            if total_size == Some(downloaded) {
+                break;
+            }
+            // The partial file is longer than the content has become: start over
+            fs::remove_file(file_path).await?;
+            downloaded = 0;
+            pb.set_position(0);
+            continue 'retry;
+        }
+
+        // A server that ignores the range sends the whole content: the
+        // partial file starts over, appended to it would corrupt it
+        let resuming = downloaded > 0 && response.status() == reqwest::StatusCode::PARTIAL_CONTENT;
+        let mut file = if resuming {
             File::options()
                 .append(true)
                 .create(true)
                 .open(file_path)
                 .await?
         } else {
+            downloaded = 0;
+            pb.set_position(0);
             File::create(file_path).await?
         };
 
+        // What this answer has to bring: its length from where the file stands
+        let expected_end = response.content_length().map(|len| downloaded + len);
+
         let mut stream = response.bytes_stream();
+        let mut failure = None;
 
         while let Some(chunk_result) = stream.next().await {
-            match chunk_result {
-                Ok(chunk) => {
-                    file.write_all(&chunk).await?;
-                    downloaded += chunk.len() as u64;
-                    pb.inc(chunk.len() as u64);
-                }
+            let chunk = match chunk_result {
+                Ok(chunk) => chunk,
                 Err(err) => {
-                    // Network error during streaming - need to retry
-                    file.flush().await?;
-
-                    if attempt >= MAX_RETRIES {
-                        return Err(CrossError::DownloadFailed(format!(
-                            "Max retries reached: {err}"
-                        )));
-                    }
-
-                    attempt += 1;
-                    let delay = INITIAL_RETRY_DELAY * 2_u32.pow(attempt - 1);
-                    tokio::time::sleep(delay).await;
-                    continue 'retry;
+                    // Network error during streaming: the next attempt goes on from here
+                    failure = Some(err);
+                    break;
                 }
-            }
+            };
+            file.write_all(&chunk).await?;
+            downloaded += chunk.len() as u64;
+            pb.inc(chunk.len() as u64);
+        }
+        file.flush().await?;
+
+        // The connection may also close before the announced last byte
+        let short = expected_end.is_some_and(|end| downloaded < end);
+        if failure.is_none() && !short {
+            break;
         }
 
-        // Download completed successfully
-        file.flush().await?;
-        break;
+        if attempt >= MAX_RETRIES {
+            let reason = failure.map_or_else(
+                || {
+                    format!(
+                        "{downloaded} of {} bytes arrived",
+                        expected_end.unwrap_or(downloaded)
+                    )
+                },
+                |err| err.to_string(),
+            );
+            return Err(CrossError::DownloadFailed(format!(
+                "Max retries reached: {reason}"
+            )));
+        }
+
+        attempt += 1;
+        tokio::time::sleep(retry_delay(attempt)).await;
+    }
+
+    // Two runs writing the partial file at the same time, or a content that
+    // changed in between: the file is not what was announced
+    if let Some(total) = total_size {
+        if downloaded != total {
+            return Err(CrossError::DownloadFailed(format!(
+                "{downloaded} of {total} bytes arrived for {url}"
+            )));
+        }
     }
 
     Ok(())
@@ -258,7 +317,15 @@ pub async fn download_file(url: &str, dest: &Path) -> Result<()> {
     let pb = create_download_progress_bar(total_size);
 
     // Download with resume support
-    download_with_resume(&client, url, &temp_path, &pb, already_downloaded).await?;
+    download_with_resume(
+        &client,
+        url,
+        &temp_path,
+        &pb,
+        already_downloaded,
+        total_size,
+    )
+    .await?;
 
     pb.finish_with_message("Download complete");
 
@@ -354,7 +421,15 @@ async fn download_archive(url: &str, file_path: &Path) -> Result<()> {
     let download_pb = create_download_progress_bar(total_size);
 
     // Download with resume support
-    download_with_resume(&client, url, file_path, &download_pb, already_downloaded).await?;
+    download_with_resume(
+        &client,
+        url,
+        file_path,
+        &download_pb,
+        already_downloaded,
+        total_size,
+    )
+    .await?;
 
     download_pb.finish_with_message("Download complete");
 
@@ -711,5 +786,160 @@ mod tests {
             apply_github_proxy("https://github.com/foo/bar", None),
             "https://github.com/foo/bar"
         );
+    }
+
+    /// What a server answers to the request for the rest of a download
+    #[derive(Clone, Copy)]
+    enum Answer {
+        /// The whole content again, the range ignored
+        Whole,
+        /// The rest of the content
+        Rest,
+        /// The rest, cut short every time
+        Short,
+    }
+
+    /// A server for one content on a local port: the request that asks for
+    /// the size gets everything, the download after it is cut off halfway, and
+    /// what a request for the rest gets depends on `answer`
+    async fn serve(listener: tokio::net::TcpListener, body: Vec<u8>, answer: Answer) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let mut bodies = 0;
+        let mut cuts = 1;
+        loop {
+            let Ok((mut socket, _)) = listener.accept().await else {
+                return;
+            };
+            let mut head = Vec::new();
+            let mut buf = [0u8; 1024];
+            while let Ok(n) = socket.read(&mut buf).await {
+                if n == 0 {
+                    break;
+                }
+                head.extend_from_slice(&buf[..n]);
+                if head.windows(4).any(|window| window == b"\r\n\r\n") {
+                    break;
+                }
+            }
+            let head = String::from_utf8_lossy(&head).to_string();
+            let range = head
+                .lines()
+                .find_map(|line| line.strip_prefix("range: bytes="))
+                .map(|value| value.trim().to_string());
+
+            let is_range = range.is_some();
+            let (response, content): (String, &[u8]) = match range {
+                Some(range) => {
+                    let start: usize = range.trim_end_matches('-').parse().unwrap();
+                    if matches!(answer, Answer::Whole) {
+                        (head_ok(&body), body.as_slice())
+                    } else {
+                        let response = format!(
+                            "HTTP/1.1 206 Partial Content\r\nContent-Range: bytes {}-{}/{}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                            start,
+                            body.len() - 1,
+                            body.len(),
+                            body.len() - start,
+                        );
+                        (response, &body[start..])
+                    }
+                }
+                None => {
+                    bodies += 1;
+                    (head_ok(&body), body.as_slice())
+                }
+            };
+
+            // The first download is cut off halfway once, a short answer
+            // ends halfway every time
+            let half = if matches!(answer, Answer::Short) {
+                true
+            } else if !is_range && bodies == 2 && cuts > 0 {
+                cuts -= 1;
+                true
+            } else {
+                false
+            };
+            let sent = if half {
+                content.len() / 2
+            } else {
+                content.len()
+            };
+            let _ = socket.write_all(response.as_bytes()).await;
+            let _ = socket.write_all(&content[..sent]).await;
+            if sent < content.len() {
+                // Away with the connection before the announced last byte
+                drop(socket);
+            }
+        }
+    }
+
+    fn head_ok(body: &[u8]) -> String {
+        format!(
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            body.len()
+        )
+    }
+
+    /// Download the content through a server that fails once and then answers
+    /// as `answer` says; returns what the file holds, or that no file arrived
+    async fn download_after_a_failure(answer: Answer) -> std::result::Result<Vec<u8>, String> {
+        std::env::set_var("NO_PROXY", "127.0.0.1,localhost");
+        std::env::set_var("CARGO_CROSS_SILENT", "1");
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let body = content();
+        let server = tokio::spawn(serve(listener, body.clone(), answer));
+
+        let dir = std::env::temp_dir().join(format!(
+            "cargo-cross-download-{}-{}.bin",
+            std::process::id(),
+            answer as u8
+        ));
+        let _ = std::fs::remove_dir_all(&dir);
+        let dest = dir.join("file.tar.gz");
+        let result = download_file(&format!("http://127.0.0.1:{port}/file.tar.gz"), &dest).await;
+        server.abort();
+        std::env::remove_var("NO_PROXY");
+        std::env::remove_var("CARGO_CROSS_SILENT");
+
+        match result {
+            Ok(()) => {
+                let partial = std::fs::read_dir(&dir).unwrap().any(|entry| {
+                    entry
+                        .unwrap()
+                        .file_name()
+                        .to_string_lossy()
+                        .ends_with(".tmp")
+                });
+                let content = std::fs::read(&dest).unwrap();
+                let _ = std::fs::remove_dir_all(&dir);
+                assert!(!partial, "the partial file stayed behind");
+                Ok(content)
+            }
+            Err(error) => {
+                assert!(!dest.exists(), "a failed download left {dest:?}");
+                let _ = std::fs::remove_dir_all(&dir);
+                Err(error.to_string())
+            }
+        }
+    }
+
+    /// The content of the tests: enough for a few chunks
+    fn content() -> Vec<u8> {
+        (0..64 * 1024).map(|i| (i * 7 % 251) as u8).collect()
+    }
+
+    /// The cases run one after the other: they change the environment
+    #[tokio::test]
+    async fn test_the_download_after_a_failure() {
+        // The rest of the content comes, and completes the partial file
+        assert_eq!(download_after_a_failure(Answer::Rest).await, Ok(content()));
+
+        // Appending the whole content to the half of it makes no file of the content
+        assert_eq!(download_after_a_failure(Answer::Whole).await, Ok(content()));
+
+        let error = download_after_a_failure(Answer::Short).await.unwrap_err();
+        assert!(error.contains("Max retries reached"), "{error}");
     }
 }
