@@ -3,7 +3,9 @@
 use crate::cli::Args;
 use crate::color;
 use crate::config::{HostPlatform, Libc, TargetConfig, DEFAULT_GLIBC_VERSION};
-use crate::env::{link_static_libgcc, set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
+use crate::env::{
+    link_static_libgcc, set_gcc_lib_paths, setup_pkg_config_sysroot, setup_sysroot_env, CrossEnv,
+};
 use crate::error::Result;
 use crate::platform::{
     get_linux_bin_prefix, get_linux_folder_name, link_target_tools, setup_cmake,
@@ -66,6 +68,14 @@ pub async fn setup(
 
     // Set BINDGEN_EXTRA_CLANG_ARGS and C_INCLUDE_PATH for cross-compilation
     setup_sysroot_env(&mut env, &compiler_dir, &bin_prefix, rust_target);
+
+    // On a host of the triple of the target pkg-config would find the libraries
+    // of the host, which this toolchain does not see: it looks in the sysroot
+    if host.triple == rust_target {
+        if let Some(sysroot) = env.sysroot.clone() {
+            setup_pkg_config_sysroot(&mut env, &sysroot);
+        }
+    }
 
     // Set CROSS_COMPILE prefix for cc crate and other build systems
     setup_cross_compile_prefix(&mut env, &bin_prefix);

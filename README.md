@@ -336,6 +336,8 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 
 **Glibc version**: By default, the toolchain without a version suffix is used, with the glibc that cross-make builds for its target: 2.28 for x86_64, aarch64, arm, mips and s390x, and the oldest one that builds for the others (2.31 for powerpc64, 2.32 for mips r6, 2.33 for riscv32, 2.35 for riscv64, 2.36 for loongarch64). You can specify a different version (2.17, 2.27-2.44) using the `glibc-version` parameter for better compatibility with specific Linux distributions. Not every version is built for every target: 2.36 and later cover all of them, the earlier ones 22 to 30.
 
+**Same triple as the host**: On a Linux host whose triple is the target, as `x86_64-unknown-linux-gnu` on a GitHub `ubuntu` runner, the libraries of the host are built against its glibc and are not seen by the toolchain. pkg-config therefore searches only the sysroot of the toolchain, which holds no libraries beyond libc, so crates build the copies they ship. To use libraries of a sysroot of your own, set `PKG_CONFIG_LIBDIR` and `PKG_CONFIG_SYSROOT_DIR` (or `PKG_CONFIG_PATH`); these variables turn the default off.
+
 - `i586-unknown-linux-gnu` - Linux i586
 - `i686-unknown-linux-gnu` - Linux i686
 - `x86_64-unknown-linux-gnu` - Linux x86_64

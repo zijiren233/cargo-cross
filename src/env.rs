@@ -418,6 +418,42 @@ pub fn setup_sysroot_env(
     env.set_bindgen_args(rust_target, clang_args.join(" "));
 }
 
+/// Keep pkg-config to the sysroot of the target for a build whose target is the
+/// triple of the host: the pkg-config crate takes that for a native build and
+/// finds the libraries of the host, whose headers are not in the search path of
+/// the toolchain. The variables the user set are left alone.
+pub fn setup_pkg_config_sysroot(env: &mut CrossEnv, sysroot: &Path) {
+    const USER_VARIABLES: [&str; 3] = [
+        "PKG_CONFIG_LIBDIR",
+        "PKG_CONFIG_PATH",
+        "PKG_CONFIG_SYSROOT_DIR",
+    ];
+    if USER_VARIABLES
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()))
+    {
+        return;
+    }
+    env.set_env("PKG_CONFIG_LIBDIR", pkg_config_dirs(sysroot));
+    env.set_env("PKG_CONFIG_SYSROOT_DIR", sysroot.display().to_string());
+}
+
+/// The directories pkg-config searches when it is pointed at a sysroot
+fn pkg_config_dirs(sysroot: &Path) -> String {
+    const DIRS: [&str; 5] = [
+        "usr/local/lib/pkgconfig",
+        "usr/local/share/pkgconfig",
+        "usr/lib/pkgconfig",
+        "usr/share/pkgconfig",
+        "lib/pkgconfig",
+    ];
+    let separator = if cfg!(windows) { ";" } else { ":" };
+    DIRS.iter()
+        .map(|dir| sysroot.join(dir).display().to_string())
+        .collect::<Vec<_>>()
+        .join(separator)
+}
+
 /// Get standard build-std crates configuration
 ///
 /// Crates explicitly listed for user visibility and completeness:
@@ -453,6 +489,38 @@ pub fn sanitize_cargo_env() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_pkg_config_looks_in_the_sysroot_of_the_target() {
+        let sysroot = Path::new("/toolchain/x86_64-linux-gnu");
+        let separator = if cfg!(windows) { ";" } else { ":" };
+        let dirs: Vec<String> = [
+            "usr/local/lib/pkgconfig",
+            "usr/local/share/pkgconfig",
+            "usr/lib/pkgconfig",
+            "usr/share/pkgconfig",
+            "lib/pkgconfig",
+        ]
+        .iter()
+        .map(|dir| format!("/toolchain/x86_64-linux-gnu/{dir}"))
+        .collect();
+        assert_eq!(pkg_config_dirs(sysroot), dirs.join(separator));
+
+        let mut env = CrossEnv::new();
+        setup_pkg_config_sysroot(&mut env, sysroot);
+        let user_set_one = [
+            "PKG_CONFIG_LIBDIR",
+            "PKG_CONFIG_PATH",
+            "PKG_CONFIG_SYSROOT_DIR",
+        ]
+        .iter()
+        .any(|key| std::env::var_os(key).is_some_and(|value| !value.is_empty()));
+        let sysroot = sysroot.display().to_string();
+        assert_eq!(
+            env.extra_env.get("PKG_CONFIG_SYSROOT_DIR"),
+            if user_set_one { None } else { Some(&sysroot) }
+        );
+    }
 
     #[test]
     fn test_cross_env_build() {
