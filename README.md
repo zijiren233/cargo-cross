@@ -99,9 +99,6 @@ cargo cross build --target x86_64-unknown-freebsd --freebsd-version 14
 # Build NetBSD targets
 cargo cross build --target x86_64-unknown-netbsd
 
-# Build with specific cross-make version
-cargo cross build --target x86_64-unknown-linux-musl --cross-make-version v0.7.7
-
 # Build with custom SDK path (skips version lookup)
 cargo cross build --target aarch64-apple-darwin --macos-sdk-path /path/to/MacOSX.sdk
 cargo cross build --target aarch64-apple-ios --iphone-sdk-path /path/to/iPhoneOS.sdk
@@ -337,7 +334,7 @@ Most musl targets produce **statically linked binaries by default**, but this va
 
 GNU libc targets produce **dynamically linked binaries by default**. Use `crt-static: true` to enable static linking.
 
-**Glibc version**: By default, the latest stable version is used (no version suffix). You can specify a different version (2.17-2.43) using the `glibc-version` parameter for better compatibility with specific Linux distributions.
+**Glibc version**: By default, the toolchain without a version suffix is used (glibc 2.42 in cross-make v0.8.2). You can specify a different version (2.17, 2.27-2.44) using the `glibc-version` parameter for better compatibility with specific Linux distributions. Not every version is built for every target: 2.36 and later cover all of them, the earlier ones 22 to 30.
 
 - `i586-unknown-linux-gnu` - Linux i586
 - `i686-unknown-linux-gnu` - Linux i686
@@ -374,6 +371,7 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 
 - `x86_64-unknown-freebsd` - FreeBSD x86_64
 - `aarch64-unknown-freebsd` - FreeBSD ARM64
+- `powerpc-unknown-freebsd` - FreeBSD PowerPC (build-std)
 - `powerpc64-unknown-freebsd` - FreeBSD PowerPC64
 - `powerpc64le-unknown-freebsd` - FreeBSD PowerPC64 little-endian
 - `riscv64gc-unknown-freebsd` - FreeBSD RISC-V 64-bit
@@ -381,6 +379,13 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 ### NetBSD
 
 - `x86_64-unknown-netbsd` - NetBSD x86_64
+- `i586-unknown-netbsd` - NetBSD i586 (build-std)
+- `i686-unknown-netbsd` - NetBSD i686 (build-std)
+- `mipsel-unknown-netbsd` - NetBSD MIPS little-endian (build-std)
+- `powerpc-unknown-netbsd` - NetBSD PowerPC (build-std)
+- `sparc64-unknown-netbsd` - NetBSD SPARC64 (build-std)
+
+Targets marked **build-std** have no prebuilt standard library in rustup. `cargo-cross` builds it from source, which needs the nightly toolchain with the `rust-src` component.
 
 ### macOS
 
@@ -422,7 +427,7 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 | `github-proxy-mirror` | GitHub proxy mirror URL | |
 | `cross-compiler-dir` | Directory to store cross compilers | |
 | `ndk-version` | Android NDK version (e.g., r27d, r29) | `r27d` (LTS) |
-| `glibc-version` | Glibc version for GNU targets (e.g., 2.31, 2.42) | (default) |
+| `glibc-version` | Glibc version for GNU targets (e.g., 2.17, 2.31, 2.44) | (default) |
 | `iphone-sdk-version` | iPhone SDK version for iOS targets (non-macOS: bundled SDKs, macOS: installed Xcode SDK) | (default 26.5) |
 | `iphone-sdk-path` | Override iPhoneOS SDK path for device targets (skips version lookup, native macOS only) | |
 | `iphone-simulator-sdk-path` | Override iPhoneSimulator SDK path for simulator targets (skips version lookup, native macOS only) | |
@@ -430,7 +435,7 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 | `macos-sdk-path` | Override macOS SDK path directly (skips version lookup, native macOS only) | |
 | `freebsd-version` | FreeBSD version for FreeBSD targets (13, 14, or 15) | `13` |
 | `qemu-version` | QEMU version for user-mode emulation (e.g., v10.2.0) | `v10.2.0` |
-| `cross-make-version` | Cross-compiler make version (e.g., v0.7.7) | `v0.7.7` |
+| `cross-make-version` | Cross-compiler make version (e.g., v0.8.2) | `v0.8.2` |
 | `use-default-linker` | Use system default linker | `false` |
 | `init-runner` | Initialize target runner variables for `setup`/`exec` commands | `false` |
 | `cc` | Force set the C compiler | |
@@ -546,7 +551,7 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 
 ### Custom Glibc Version
 
-The cross-make toolchains support multiple glibc versions (2.28 to 2.42). Use the `glibc-version` parameter to specify a particular version for GNU targets.
+The cross-make toolchains are built against several glibc versions (2.17 and 2.27 to 2.44). Use the `glibc-version` parameter to specify a particular version for GNU targets.
 
 ```yaml
 # Use glibc 2.31 (Ubuntu 20.04 compatible)
@@ -557,17 +562,17 @@ The cross-make toolchains support multiple glibc versions (2.28 to 2.42). Use th
     targets: x86_64-unknown-linux-gnu
     glibc-version: "2.31"
 
-# Use latest glibc 2.42
-- name: Build with glibc 2.42
+# Use glibc 2.44
+- name: Build with glibc 2.44
   uses: zijiren233/cargo-cross@v1
   with:
     command: build
     targets: |
       x86_64-unknown-linux-gnu
       aarch64-unknown-linux-gnu
-    glibc-version: "2.42"
+    glibc-version: "2.44"
 
-# Leave empty for default glibc version (2.28 for most targets)
+# Leave empty for the default glibc (2.42 in cross-make v0.8.2)
 - name: Build with default glibc
   uses: zijiren233/cargo-cross@v1
   with:
@@ -576,7 +581,7 @@ The cross-make toolchains support multiple glibc versions (2.28 to 2.42). Use th
     # glibc-version not specified - uses default
 ```
 
-Supported glibc versions: 2.28 (default), 2.31, 2.32, 2.33, 2.34, 2.35, 2.36, 2.37, 2.38, 2.39, 2.40, 2.41, 2.42
+Supported glibc versions: 2.17, 2.27, 2.28, 2.29, 2.30, 2.31, 2.32, 2.33, 2.34, 2.35, 2.36, 2.37, 2.38, 2.39, 2.40, 2.41, 2.42, 2.43, 2.44
 
 ### Custom iPhone SDK Version
 
@@ -686,18 +691,21 @@ You can specify a specific FreeBSD version using the `freebsd-version` parameter
     # freebsd-version not specified - uses default 13
 ```
 
-Supported FreeBSD versions: 13 (default), 14, 15
+Supported FreeBSD versions: 13 (default), 14, 15. In cross-make v0.8.2, 13 and 14 are both FreeBSD 14.5 and 15 is FreeBSD 15.2.
 
 ### NetBSD Build
 
-NetBSD support is provided through pre-built cross-compilation toolchains. Currently only x86_64 is supported:
+NetBSD support is provided through pre-built cross-compilation toolchains:
 
 ```yaml
 - name: Build for NetBSD
   uses: zijiren233/cargo-cross@v1
   with:
     command: build
-    targets: x86_64-unknown-netbsd
+    targets: |
+      x86_64-unknown-netbsd
+      sparc64-unknown-netbsd
+    toolchain: nightly   # required by the targets marked build-std
 ```
 
 ### Custom Rustflags
@@ -711,37 +719,29 @@ NetBSD support is provided through pre-built cross-compilation toolchains. Curre
     rustflags: "-C opt-level=3 -C codegen-units=1"
 ```
 
-### Custom Cross-Make Version
+### Cross-Make Version
 
-You can specify a different cross-make toolchain version using the `cross-make-version` parameter:
+The toolchains come from [cross-make](https://github.com/zijiren233/cross-make) v0.8.2. Use `cross-make-version` to pin a version, so that a build keeps the same toolchains when the default moves on:
 
 ```yaml
-# Use a specific cross-make version
-- name: Build with cross-make v0.7.7
+# Pin the toolchain version
+- name: Build with cross-make v0.8.2
   uses: zijiren233/cargo-cross@v1
   with:
     command: build
     targets: x86_64-unknown-linux-musl
-    cross-make-version: "v0.7.7"
+    cross-make-version: "v0.8.2"
 
-# Use latest version
-- name: Build with latest cross-make
-  uses: zijiren233/cargo-cross@v1
-  with:
-    command: build
-    targets: |
-      x86_64-unknown-linux-musl
-      aarch64-unknown-linux-musl
-    cross-make-version: "v0.7.7"
-
-# Leave empty for default (v0.7.7)
+# Leave empty for the default (v0.8.2)
 - name: Build with default cross-make
   uses: zijiren233/cargo-cross@v1
   with:
     command: build
     targets: x86_64-unknown-linux-musl
-    # cross-make-version not specified - uses default v0.7.7
+    # cross-make-version not specified - uses default v0.8.2
 ```
+
+A version spreads its toolchains over one release per host platform and system (`v0.8.2-linux-x86_64-musl`, `v0.8.2-linux-x86_64-glibc-2.31`, `v0.8.2-darwin-aarch64-mingw`, ...) and puts the clang packages in the release of the version itself. Only v0.8.2 and later are available.
 
 ### Build Standard Library from Source
 
@@ -884,31 +884,32 @@ The RUSTC_BOOTSTRAP environment variable tells rustc to act as if it is a nightl
 
 ## Toolchain Versions
 
-This action uses the following toolchain versions from [cross-make](https://github.com/zijiren233/cross-make) v0.7.7 by default. You can specify a different version using the `cross-make-version` parameter:
+This action uses the following toolchain versions from [cross-make](https://github.com/zijiren233/cross-make) v0.8.2 by default. You can specify a different version using the `cross-make-version` parameter:
 
 ### Core Components
 
 | Component | Version |
 |-----------|---------|
-| GCC | 15.2.0 |
-| Binutils | 2.45.1 |
+| GCC | 16.2.0 |
+| Binutils | 2.47 |
 | GMP | 6.3.0 |
-| MPC | 1.3.1 |
+| MPC | 1.4.1 |
 | MPFR | 4.2.2 |
-| ISL | 0.27 |
-| Zstd | 1.5.7 |
+| ISL | 0.28 |
+| Zstd | 1.6.0 |
 
 ### Platform-Specific
 
 | Platform | C Library / SDK | Version |
 |----------|-----------------|---------|
-| Linux musl | musl | 1.2.5 |
-| Linux GNU | glibc | 2.28 (default), 2.31-2.42 available |
-| Linux | Linux Headers | 6.12.59 |
-| Windows | MinGW-w64 | v13.0.0 |
-| FreeBSD 13 | FreeBSD | 13.5 |
-| FreeBSD 14 | FreeBSD | 14.3 |
-| FreeBSD 15 | FreeBSD | 15.0 |
+| Linux musl | musl | 1.2.6 |
+| Linux GNU | glibc | 2.42 (default), 2.17 and 2.27-2.44 available |
+| Linux | Linux Headers | 6.12.122 |
+| Windows | MinGW-w64 | v14.0.0 |
+| FreeBSD 13 | FreeBSD | 14.5 |
+| FreeBSD 14 | FreeBSD | 14.5 |
+| FreeBSD 15 | FreeBSD | 15.2 |
+| NetBSD | NetBSD | 11.1 |
 | NetBSD | NetBSD | 10.1 |
 | macOS | macOS SDK | 26.2 (default), 14.0-26.2 available |
 | iOS | iPhone SDK | 26.2 (default), 17.0-26.2 available |
@@ -920,13 +921,15 @@ For GNU libc targets, use `glibc-version` parameter to select:
 
 | Version | Compatible With |
 |---------|-----------------|
-| 2.28 | Debian 10, Ubuntu 18.04, RHEL 8 |
+| 2.17 | CentOS 7, RHEL 7 |
+| 2.27 | Ubuntu 18.04 |
+| 2.28 | Debian 10, RHEL 8 |
 | 2.31 | Ubuntu 20.04, Debian 11 |
 | 2.34 | RHEL 9, Ubuntu 22.04 |
 | 2.35 | Ubuntu 22.04 |
 | 2.36 | Debian 12 |
 | 2.38 | Ubuntu 24.04 |
-| 2.39-2.42 | Latest distributions |
+| 2.39-2.44 | Latest distributions |
 
 ### Supported iPhone SDK Versions
 
@@ -980,9 +983,9 @@ For FreeBSD targets, use `freebsd-version` parameter to select the FreeBSD versi
 
 | Version | Notes |
 |---------|-------|
-| 13 | FreeBSD 13.5 (default) |
-| 14 | FreeBSD 14.3 |
-| 15 | FreeBSD 15.0 |
+| 13 | FreeBSD 14.5 (default) |
+| 14 | FreeBSD 14.5 |
+| 15 | FreeBSD 15.2 |
 
 ## How It Works
 

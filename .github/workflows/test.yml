@@ -36,6 +36,14 @@ jobs:
             x86_64-unknown-freebsd
             aarch64-unknown-freebsd
             riscv64gc-unknown-freebsd
+          # NetBSD; the targets of the second group have no prebuilt standard library and use build-std
+          - |
+            x86_64-unknown-netbsd
+            sparc64-unknown-netbsd
+          - |
+            i686-unknown-netbsd
+            powerpc-unknown-netbsd
+            powerpc-unknown-freebsd
           # macOS
           - |
             x86_64-apple-darwin
@@ -143,6 +151,9 @@ jobs:
             x86_64-unknown-freebsd
             aarch64-unknown-freebsd
             riscv64gc-unknown-freebsd
+          # NetBSD
+          - |
+            x86_64-unknown-netbsd
 
     steps:
       - name: Checkout repository

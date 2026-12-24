@@ -7,6 +7,22 @@ use crate::env::{set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
 use crate::platform::{setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain};
 
+/// Toolchain prefix of a NetBSD architecture
+fn bin_prefix(arch: Arch) -> Result<&'static str> {
+    match arch {
+        Arch::X86_64 => Ok("x86_64-unknown-netbsd"),
+        Arch::I586 => Ok("i586-unknown-netbsdelf"),
+        Arch::I686 => Ok("i686-unknown-netbsdelf"),
+        Arch::Mipsel => Ok("mipsel-unknown-netbsd"),
+        Arch::Powerpc => Ok("powerpc-unknown-netbsd"),
+        Arch::Sparc64 => Ok("sparc64-unknown-netbsd"),
+        _ => Err(CrossError::UnsupportedArchitecture {
+            arch: arch.as_str().to_string(),
+            os: "netbsd".to_string(),
+        }),
+    }
+}
+
 /// Setup NetBSD cross-compilation environment
 pub async fn setup(
     target_config: &TargetConfig,
@@ -16,16 +32,8 @@ pub async fn setup(
     let arch = target_config.arch;
     let rust_target = target_config.target;
 
-    // Validate architecture - only x86_64 is supported
-    if arch != Arch::X86_64 {
-        return Err(CrossError::UnsupportedArchitecture {
-            arch: arch.as_str().to_string(),
-            os: "netbsd".to_string(),
-        });
-    }
-
-    let bin_prefix = "x86_64-unknown-netbsd";
-    let cross_compiler_name = "x86_64-unknown-netbsd-cross";
+    let bin_prefix = bin_prefix(arch)?;
+    let cross_compiler_name = format!("{bin_prefix}-cross");
 
     // Add .exe extension on Windows
     let exe_ext = if host.is_windows() { ".exe" } else { "" };
@@ -38,26 +46,8 @@ pub async fn setup(
     // Download compiler if not present
     let gcc_path = compiler_dir.join("bin").join(&gcc_name);
     if !gcc_path.exists() {
-        let host_platform = host.download_platform();
-
-        // Windows hosts use .zip, others use .tgz
-        let (extension, format_hint) = if host.is_windows() {
-            (".zip", Some(crate::download::ArchiveFormat::Zip))
-        } else {
-            (".tgz", Some(crate::download::ArchiveFormat::TarGz))
-        };
-
-        let download_url = format!(
-            "https://github.com/zijiren233/cross-make/releases/download/{}-{}/{}{}",
-            args.cross_make_version, host_platform, cross_compiler_name, extension
-        );
-        crate::download::download_and_extract(
-            &download_url,
-            &compiler_dir,
-            format_hint,
-            args.github_proxy.as_deref(),
-        )
-        .await?;
+        crate::cross_make::download_toolchain(args, host, &cross_compiler_name, &compiler_dir)
+            .await?;
     }
 
     let mut env = CrossEnv::new();
@@ -88,4 +78,20 @@ pub async fn setup(
     ));
 
     Ok(env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_bin_prefix_of_the_netbsd_architectures() {
+        assert_eq!(bin_prefix(Arch::X86_64).unwrap(), "x86_64-unknown-netbsd");
+        assert_eq!(bin_prefix(Arch::I586).unwrap(), "i586-unknown-netbsdelf");
+        assert_eq!(bin_prefix(Arch::I686).unwrap(), "i686-unknown-netbsdelf");
+        assert_eq!(bin_prefix(Arch::Mipsel).unwrap(), "mipsel-unknown-netbsd");
+        assert_eq!(bin_prefix(Arch::Powerpc).unwrap(), "powerpc-unknown-netbsd");
+        assert_eq!(bin_prefix(Arch::Sparc64).unwrap(), "sparc64-unknown-netbsd");
+        assert!(bin_prefix(Arch::Aarch64).is_err());
+    }
 }

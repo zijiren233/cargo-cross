@@ -73,26 +73,8 @@ async fn setup_mingw(
     // Download compiler if not present
     let gcc_path = compiler_dir.join("bin").join(&gcc_name);
     if !gcc_path.exists() {
-        let host_platform = host.download_platform();
-
-        // Windows hosts use .zip, others use .tgz
-        let (extension, format_hint) = if host.is_windows() {
-            (".zip", Some(crate::download::ArchiveFormat::Zip))
-        } else {
-            (".tgz", Some(crate::download::ArchiveFormat::TarGz))
-        };
-
-        let download_url = format!(
-            "https://github.com/zijiren233/cross-make/releases/download/{}-{}/{}{}",
-            args.cross_make_version, host_platform, cross_compiler_name, extension
-        );
-        crate::download::download_and_extract(
-            &download_url,
-            &compiler_dir,
-            format_hint,
-            args.github_proxy.as_deref(),
-        )
-        .await?;
+        crate::cross_make::download_toolchain(args, host, &cross_compiler_name, &compiler_dir)
+            .await?;
     }
 
     let mut env = CrossEnv::new();

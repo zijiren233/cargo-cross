@@ -66,7 +66,7 @@ inputs:
     description: "Android NDK version for Android builds (e.g., r27d, r29). Leave empty for default version (r27d LTS)"
     required: false
   glibc-version:
-    description: "Glibc version for GNU targets (e.g., 2.31, 2.42). Leave empty for default version"
+    description: "Glibc version for GNU targets (e.g., 2.17, 2.31, 2.44). Leave empty for default version"
     required: false
   iphone-sdk-version:
     description: "iPhone SDK version for iOS targets (e.g., 17.0, 18.2, 26.5). On non-macOS uses bundled SDKs, on macOS uses installed Xcode SDK. Leave empty for default version (26.5)"
@@ -84,14 +84,14 @@ inputs:
     description: "Override macOS SDK path directly (skips version lookup). Only for native macOS builds"
     required: false
   freebsd-version:
-    description: "FreeBSD version for FreeBSD targets (13 or 14). Default is 13"
+    description: "FreeBSD version for FreeBSD targets (13, 14 or 15). Default is 13"
     required: false
   qemu-version:
     description: "QEMU version for Linux cross-compilation runner"
     required: false
     default: "v10.2.0-rc1"
   cross-make-version:
-    description: "Cross-compiler make version (e.g., v0.7.7). Leave empty for default version (v0.7.7)"
+    description: "Cross-compiler make version (e.g., v0.8.2). Leave empty for default version (v0.8.2)"
     required: false
   use-default-linker:
     deprecationMessage: "use no-toolchain-setup to skip toolchain setup entirely"

@@ -10,6 +10,7 @@ pub mod cargo;
 pub mod cli;
 pub mod color;
 pub mod config;
+pub mod cross_make;
 pub mod download;
 pub mod env;
 pub mod error;

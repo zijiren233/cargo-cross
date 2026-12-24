@@ -6,7 +6,7 @@ use std::path::Path;
 /// Supported glibc versions
 pub const SUPPORTED_GLIBC_VERSIONS: &[&str] = &[
     "2.17", "2.27", "2.28", "2.29", "2.30", "2.31", "2.32", "2.33", "2.34", "2.35", "2.36", "2.37",
-    "2.38", "2.39", "2.40", "2.41", "2.42", "2.43",
+    "2.38", "2.39", "2.40", "2.41", "2.42", "2.43", "2.44",
 ];
 
 /// Default glibc version (empty means no version suffix)
@@ -37,7 +37,7 @@ pub const SUPPORTED_FREEBSD_VERSIONS: &[&str] = &["13", "14", "15"];
 pub const DEFAULT_FREEBSD_VERSION: &str = "13";
 
 /// Default cross-compiler make version
-pub const DEFAULT_CROSS_MAKE_VERSION: &str = "v0.7.7";
+pub const DEFAULT_CROSS_MAKE_VERSION: &str = "v0.8.2";
 
 /// Default Android NDK version (LTS)
 pub const DEFAULT_NDK_VERSION: &str = "r27d";
@@ -118,11 +118,13 @@ pub enum Arch {
     Mipsisa64r6el,
     Mips64,
     Mips64el,
+    Powerpc,
     Powerpc64,
     Powerpc64le,
     Riscv32,
     Riscv64,
     S390x,
+    Sparc64,
     X86_64,
     X86_64h,
 }
@@ -148,11 +150,13 @@ impl Arch {
             Self::Mipsisa64r6el => "mipsisa64r6el",
             Self::Mips64 => "mips64",
             Self::Mips64el => "mips64el",
+            Self::Powerpc => "powerpc",
             Self::Powerpc64 => "powerpc64",
             Self::Powerpc64le => "powerpc64le",
             Self::Riscv32 => "riscv32",
             Self::Riscv64 => "riscv64",
             Self::S390x => "s390x",
+            Self::Sparc64 => "sparc64",
             Self::X86_64 => "x86_64",
             Self::X86_64h => "x86_64h",
         }
@@ -416,6 +420,7 @@ pub static TARGETS: std::sync::LazyLock<HashMap<&'static str, TargetConfig>> =
             // FreeBSD targets
             TargetConfig::new("x86_64-unknown-freebsd", Os::FreeBsd, Arch::X86_64),
             TargetConfig::new("aarch64-unknown-freebsd", Os::FreeBsd, Arch::Aarch64),
+            TargetConfig::new("powerpc-unknown-freebsd", Os::FreeBsd, Arch::Powerpc),
             TargetConfig::new("powerpc64-unknown-freebsd", Os::FreeBsd, Arch::Powerpc64),
             TargetConfig::new(
                 "powerpc64le-unknown-freebsd",
@@ -423,8 +428,13 @@ pub static TARGETS: std::sync::LazyLock<HashMap<&'static str, TargetConfig>> =
                 Arch::Powerpc64le,
             ),
             TargetConfig::new("riscv64gc-unknown-freebsd", Os::FreeBsd, Arch::Riscv64),
-            // NetBSD targets
+            // NetBSD targets; cross-make names the i586 and i686 toolchains with an elf suffix
             TargetConfig::new("x86_64-unknown-netbsd", Os::NetBsd, Arch::X86_64),
+            TargetConfig::new("i586-unknown-netbsd", Os::NetBsd, Arch::I586),
+            TargetConfig::new("i686-unknown-netbsd", Os::NetBsd, Arch::I686),
+            TargetConfig::new("mipsel-unknown-netbsd", Os::NetBsd, Arch::Mipsel),
+            TargetConfig::new("powerpc-unknown-netbsd", Os::NetBsd, Arch::Powerpc),
+            TargetConfig::new("sparc64-unknown-netbsd", Os::NetBsd, Arch::Sparc64),
             // Darwin (macOS) targets
             TargetConfig::new("x86_64-apple-darwin", Os::Darwin, Arch::X86_64),
             TargetConfig::new("x86_64h-apple-darwin", Os::Darwin, Arch::X86_64h),
@@ -694,6 +704,25 @@ mod tests {
     fn test_glibc_versions() {
         assert!(SUPPORTED_GLIBC_VERSIONS.contains(&"2.28"));
         assert!(SUPPORTED_GLIBC_VERSIONS.contains(&"2.31"));
+        assert!(SUPPORTED_GLIBC_VERSIONS.contains(&"2.44"));
+    }
+
+    #[test]
+    fn test_netbsd_and_powerpc_freebsd_targets() {
+        for target in [
+            "x86_64-unknown-netbsd",
+            "i586-unknown-netbsd",
+            "i686-unknown-netbsd",
+            "mipsel-unknown-netbsd",
+            "powerpc-unknown-netbsd",
+            "sparc64-unknown-netbsd",
+        ] {
+            assert_eq!(get_target_config(target).unwrap().os, Os::NetBsd);
+        }
+        let config = get_target_config("powerpc-unknown-freebsd").unwrap();
+        assert_eq!(config.os, Os::FreeBsd);
+        assert_eq!(config.arch, Arch::Powerpc);
+        assert_eq!(Arch::Sparc64.as_str(), "sparc64");
     }
 
     #[test]

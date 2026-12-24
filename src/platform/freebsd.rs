@@ -6,6 +6,7 @@ use crate::config::{Arch, HostPlatform, TargetConfig};
 use crate::env::{set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
 use crate::platform::{setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain};
+use std::path::Path;
 
 /// Setup FreeBSD cross-compilation environment
 pub async fn setup(
@@ -20,7 +21,12 @@ pub async fn setup(
     // Validate architecture
     if !matches!(
         arch,
-        Arch::X86_64 | Arch::Aarch64 | Arch::Powerpc64 | Arch::Powerpc64le | Arch::Riscv64
+        Arch::Powerpc
+            | Arch::Powerpc64
+            | Arch::Powerpc64le
+            | Arch::Riscv64
+            | Arch::Aarch64
+            | Arch::X86_64
     ) {
         return Err(CrossError::UnsupportedArchitecture {
             arch: arch.as_str().to_string(),
@@ -42,26 +48,8 @@ pub async fn setup(
     // Download compiler if not present
     let gcc_path = compiler_dir.join("bin").join(&gcc_name);
     if !gcc_path.exists() {
-        let host_platform = host.download_platform();
-
-        // Windows hosts use .zip, others use .tgz
-        let (extension, format_hint) = if host.is_windows() {
-            (".zip", Some(crate::download::ArchiveFormat::Zip))
-        } else {
-            (".tgz", Some(crate::download::ArchiveFormat::TarGz))
-        };
-
-        let download_url = format!(
-            "https://github.com/zijiren233/cross-make/releases/download/{}-{}/{}{}",
-            args.cross_make_version, host_platform, cross_compiler_name, extension
-        );
-        crate::download::download_and_extract(
-            &download_url,
-            &compiler_dir,
-            format_hint,
-            args.github_proxy.as_deref(),
-        )
-        .await?;
+        crate::cross_make::download_toolchain(args, host, &cross_compiler_name, &compiler_dir)
+            .await?;
     }
 
     let mut env = CrossEnv::new();
@@ -70,7 +58,12 @@ pub async fn setup(
     env.set_cc(&gcc_name);
     env.set_cxx(format!("{bin_prefix}-g++{exe_ext}"));
     env.set_ar(format!("{bin_prefix}-ar{exe_ext}"));
-    env.set_linker(&gcc_name);
+    let linker = if arch == Arch::Powerpc {
+        write_linker_wrapper(args, host, &bin_prefix, &gcc_path).await?
+    } else {
+        gcc_name.clone()
+    };
+    env.set_linker(linker);
     env.add_path(&bin_dir);
 
     // Add library search paths from gcc to rustc
@@ -93,4 +86,126 @@ pub async fn setup(
     ));
 
     Ok(env)
+}
+
+/// The script that links through `gcc` without the `--target` argument, for
+/// the 32-bit PowerPC target: rustc passes its linker a clang-style `--target`
+/// because the target specification assumes the clang of a FreeBSD host, and
+/// the gcc driver rejects it
+async fn write_linker_wrapper(
+    args: &Args,
+    host: &HostPlatform,
+    bin_prefix: &str,
+    gcc: &Path,
+) -> Result<String> {
+    let gcc = super::resolve_path_from_current_dir(gcc)?;
+    let path = args.cross_compiler_dir.join(format!(
+        "linker-{bin_prefix}-{}{}",
+        args.cross_make_version,
+        if host.is_windows() { ".cmd" } else { ".sh" }
+    ));
+
+    let script = if host.is_windows() {
+        format!(
+            "@echo off
+setlocal DisableDelayedExpansion
+rem rustc passes a clang-style --target that the gcc driver rejects
+set \"kept=\"
+:loop
+if \"%~1\"==\"\" goto run
+set \"arg=%~1\"
+if \"%arg:~0,9%\"==\"--target=\" (
+    shift
+    goto loop
+)
+set \"kept=%kept% %1\"
+shift
+goto loop
+:run
+\"{}\" %kept%
+exit /b %errorlevel%
+",
+            gcc.display()
+        )
+    } else {
+        format!(
+            "#!/bin/sh
+# rustc passes a clang-style --target that the gcc driver rejects
+first=1
+for arg in \"$@\"; do
+    case \"$arg\" in
+        --target=*) ;;
+        *) if [ \"$first\" = 1 ]; then set -- \"$arg\"; first=0; else set -- \"$@\" \"$arg\"; fi ;;
+    esac
+done
+exec \"{}\" \"$@\"
+",
+            gcc.display()
+        )
+    };
+
+    tokio::fs::write(&path, script)
+        .await
+        .map_err(|source| CrossError::IoError {
+            message: format!("Failed to write linker wrapper at {}", path.display()),
+            source,
+        })?;
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mut permissions = tokio::fs::metadata(&path).await?.permissions();
+        permissions.set_mode(0o755);
+        tokio::fs::set_permissions(&path, permissions).await?;
+    }
+
+    Ok(path.display().to_string())
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use crate::cli::{BuildArgs, Command};
+
+    #[tokio::test]
+    async fn test_linker_wrapper_drops_the_target_argument() {
+        let dir =
+            std::env::temp_dir().join(format!("cargo-cross-linker-wrapper-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let args = Args {
+            toolchain: None,
+            command: Command::build(),
+            targets: vec!["powerpc-unknown-freebsd".to_string()],
+            no_cargo_target: false,
+            init_runner: false,
+            cross_make_version: "v0.8.2".to_string(),
+            cross_compiler_dir: dir.clone(),
+            build: BuildArgs::default(),
+        };
+
+        let wrapper = write_linker_wrapper(
+            &args,
+            &HostPlatform::detect(),
+            "powerpc-unknown-freebsd13",
+            Path::new("/bin/echo"),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            wrapper,
+            dir.join("linker-powerpc-unknown-freebsd13-v0.8.2.sh")
+                .display()
+                .to_string()
+        );
+
+        let output = std::process::Command::new(&wrapper)
+            .args(["-m32", "--target=powerpc-unknown-freebsd13.0", "a b.o"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(String::from_utf8_lossy(&output.stdout), "-m32 a b.o\n");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
