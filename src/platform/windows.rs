@@ -105,14 +105,7 @@ async fn setup_msvc(
     // The headers of the CRT and of the SDK, and the target
     let splat = super::msvc_sdk::splat_dir(args);
     let mut flags = vec![format!("--target={triple}")];
-    for include in [
-        "crt/include",
-        "sdk/include/ucrt",
-        "sdk/include/um",
-        "sdk/include/shared",
-    ] {
-        flags.push(format!("/imsvc{}", quoted(&splat.join(include))));
-    }
+    flags.extend(include_flags(&splat));
     for flag in &flags {
         env.add_cflag(flag.clone());
         env.add_cxxflag(flag.clone());
@@ -155,7 +148,31 @@ async fn setup_msvc(
     Ok(env)
 }
 
-/// The path as an argument of clang-cl, in quotes when it has a space
+/// The headers of the CRT and of the SDK as flags for both drivers of clang:
+/// clang-cl, which the cc crate runs, and clang, which some build scripts
+/// choose for aarch64-pc-windows-msvc as ring does. `/imsvc` and `-isystem`
+/// are each understood by one driver only, `-Xclang` by both
+fn include_flags(splat: &Path) -> Vec<String> {
+    [
+        "crt/include",
+        "sdk/include/ucrt",
+        "sdk/include/um",
+        "sdk/include/shared",
+    ]
+    .into_iter()
+    .flat_map(|include| {
+        [
+            "-Xclang",
+            "-internal-isystem",
+            "-Xclang",
+            quoted(&splat.join(include)).as_str(),
+        ]
+        .map(String::from)
+    })
+    .collect()
+}
+
+/// The path as an argument of clang, in quotes when it has a space
 fn quoted(path: &Path) -> String {
     let path = path.display().to_string();
     if path.contains(' ') {
@@ -300,4 +317,36 @@ async fn setup_mingw(
     ));
 
     Ok(env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_include_flags_of_the_msvc_targets() {
+        let splat = Path::new("/cross-compilers/msvc-sdk/splat");
+        let dir = |path: &str| quoted(&splat.join(path));
+        assert_eq!(
+            include_flags(splat),
+            [
+                "-Xclang",
+                "-internal-isystem",
+                "-Xclang",
+                dir("crt/include").as_str(),
+                "-Xclang",
+                "-internal-isystem",
+                "-Xclang",
+                dir("sdk/include/ucrt").as_str(),
+                "-Xclang",
+                "-internal-isystem",
+                "-Xclang",
+                dir("sdk/include/um").as_str(),
+                "-Xclang",
+                "-internal-isystem",
+                "-Xclang",
+                dir("sdk/include/shared").as_str(),
+            ]
+        );
+    }
 }
