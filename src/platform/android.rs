@@ -7,7 +7,7 @@ use crate::download::download_and_extract;
 use crate::env::CrossEnv;
 use crate::error::{CrossError, Result};
 use crate::platform::{setup_cmake, to_cmake_path};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use tokio::fs;
 
 /// Setup Android cross-compilation environment
@@ -59,7 +59,7 @@ pub async fn setup(
 
     // The compilers of the NDK take their name from the target and from the
     // lowest API level the code runs on
-    let Some(compilers) = compilers_for(arch, args.android_api) else {
+    let Some(compilers) = compilers_for(arch, args.android_api, &clang_base_dir) else {
         return Err(CrossError::UnsupportedArchitecture {
             arch: arch.as_str().to_string(),
             os: "android".to_string(),
@@ -190,8 +190,10 @@ struct Compilers {
 }
 
 /// The compilers of the NDK for a target and the API level the code is built
-/// for. An API level below the first one of the target takes that one.
-fn compilers_for(arch: Arch, api: u32) -> Option<Compilers> {
+/// for. An API level below the first one of the target takes that one, and one
+/// the NDK has no wrapper for takes the next one it has: RISC-V has a single
+/// wrapper, at API 35 up to r29 and at API 37 from r30 on.
+fn compilers_for(arch: Arch, api: u32, clang_base_dir: &Path) -> Option<Compilers> {
     // The target as the compilers are named by it, its first API level, and its ABI
     let (target, first_api, abi) = match arch {
         Arch::Armv7 => ("armv7a-linux-androideabi", 21, "armeabi-v7a"),
@@ -201,12 +203,23 @@ fn compilers_for(arch: Arch, api: u32) -> Option<Compilers> {
         Arch::Riscv64 => ("riscv64-linux-android", 35, "riscv64"),
         _ => return None,
     };
-    let level = api.max(first_api);
+    let wanted = api.max(first_api);
+    let level = (wanted..=wanted + 16)
+        .find(|level| has_wrapper(clang_base_dir, &format!("{target}{level}-clang")))
+        .unwrap_or(wanted);
     Some(Compilers {
         prefix: format!("{target}{level}"),
         abi,
         api: level,
     })
+}
+
+/// Whether the NDK has the compiler wrapper of this name: as it is, or with
+/// the extension Windows gives it
+fn has_wrapper(clang_base_dir: &Path, wrapper: &str) -> bool {
+    ["", ".exe", ".cmd"]
+        .iter()
+        .any(|ext| clang_base_dir.join(format!("{wrapper}{ext}")).exists())
 }
 
 /// Find the prebuilt bin directory in the NDK
@@ -257,12 +270,31 @@ mod tests {
 
     #[test]
     fn test_the_compilers_are_named_by_the_target_and_its_api_level() {
-        let compilers = compilers_for(Arch::Aarch64, 29).unwrap();
+        let dir =
+            std::env::temp_dir().join(format!("cargo-cross-ndk-wrappers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let wrappers = |ndk: &str, wrapper: &str| {
+            let path = dir.join(ndk);
+            std::fs::create_dir_all(&path).unwrap();
+            std::fs::write(path.join(wrapper), "").unwrap();
+            path
+        };
+        // The wrapper of RISC-V sits at one level only, which r30 moved; the
+        // one of aarch64 is there for a level between others, without its own
+        let r29 = wrappers("r29", "riscv64-linux-android35-clang");
+        let r30 = wrappers("r30", "riscv64-linux-android37-clang.cmd");
+        let r30 = {
+            let path = wrappers("r30", "aarch64-linux-android29-clang.cmd");
+            assert_eq!(path, r30);
+            path
+        };
+
+        let compilers = compilers_for(Arch::Aarch64, 29, &r30).unwrap();
         assert_eq!(compilers.prefix, "aarch64-linux-android29");
         assert_eq!(compilers.abi, "arm64-v8a");
         assert_eq!(compilers.api, 29);
 
-        let compilers = compilers_for(Arch::Armv7, 24).unwrap();
+        let compilers = compilers_for(Arch::Armv7, 24, &r30).unwrap();
         assert_eq!(compilers.prefix, "armv7a-linux-androideabi24");
         assert_eq!(compilers.abi, "armeabi-v7a");
         for (arch, abi) in [
@@ -270,17 +302,22 @@ mod tests {
             (Arch::X86_64, "x86_64"),
             (Arch::Aarch64, "arm64-v8a"),
         ] {
-            assert_eq!(compilers_for(arch, 24).unwrap().abi, abi);
+            assert_eq!(compilers_for(arch, 24, &r30).unwrap().abi, abi);
         }
 
-        // A level below the first one of the target takes that one
-        let compilers = compilers_for(Arch::Riscv64, 24).unwrap();
+        // A level below the first one of the target takes that one, and a level
+        // without a wrapper of its own the next one that has
+        let compilers = compilers_for(Arch::Riscv64, 24, &r29).unwrap();
         assert_eq!(compilers.prefix, "riscv64-linux-android35");
         assert_eq!(compilers.api, 35);
-        assert_eq!(
-            compilers_for(Arch::Riscv64, 36).unwrap().prefix,
-            "riscv64-linux-android36"
-        );
-        assert!(compilers_for(Arch::S390x, 24).is_none());
+        for api in [24, 36] {
+            assert_eq!(
+                compilers_for(Arch::Riscv64, api, &r30).unwrap().prefix,
+                "riscv64-linux-android37"
+            );
+        }
+        assert!(compilers_for(Arch::S390x, 24, &r30).is_none());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

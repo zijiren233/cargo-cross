@@ -66,7 +66,7 @@ inputs:
     description: "Android NDK version for Android builds (e.g., r30). Leave empty for the default version (r30 LTS)"
     required: false
   android-api:
-    description: "Android API level the code is built for (e.g., 24, 29, 35). It names the compilers of the NDK and is the oldest version of Android the binary runs on"
+    description: "Android API level the code is built for (e.g., 24, 29, 35). It names the compilers of the NDK and is the oldest version of Android the binary runs on; a level without a compiler in the NDK takes the next one it has"
     required: false
     default: "24"
   glibc-version:

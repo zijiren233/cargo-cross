@@ -545,7 +545,9 @@ Specify Android NDK version for Android targets. Auto-downloaded from Google's o
           long_help = "\
 Specify the Android API level the code is built for, 21 or later. It names the compilers of the \
 NDK and the headers bindgen reads, and is the oldest version of Android the binary runs on. A \
-target that starts at a later level takes that one: RISC-V at 35.")]
+target that starts at a later level takes that one, and a level the NDK has no compiler for \
+takes the next one it has: RISC-V has one compiler only, at API 35 up to r29 and at 37 \
+from r30.")]
     pub android_api: u32,
 
     /// QEMU version for user-mode emulation

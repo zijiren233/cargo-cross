@@ -417,7 +417,7 @@ Targets marked **build-std** have no prebuilt standard library in rustup. `cargo
 - `aarch64-linux-android` - Android ARM64
 - `riscv64-linux-android` - Android RISC-V 64-bit
 
-The NDK is r30 by default (`ndk-version` names another release), and the code is built for API level 24 (`android-api`): the compilers of the NDK are named by that level, the headers bindgen reads follow it, and it is the oldest version of Android the binary runs on. `riscv64-linux-android` starts at API level 35.
+The NDK is r30 by default (`ndk-version` names another release), and the code is built for API level 24 (`android-api`): the compilers of the NDK are named by that level, the headers bindgen reads follow it, and it is the oldest version of Android the binary runs on. `riscv64-linux-android` starts at a later level, and the NDK has a compiler for it at one level only: 35 up to r29, 37 in r30. A level the NDK has no compiler for takes the next one it has.
 
 Libraries (`cdylib`) are laid out for devices with pages of 16 KB, which Android 15 runs on, whatever the NDK release in use.
 
