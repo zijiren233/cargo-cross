@@ -373,6 +373,8 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 
 The `gnullvm` targets use the clang toolchain of cross-make with the LLVM runtime (libc++, libunwind, compiler-rt) and the mingw-w64 CRT. They need no SDK and build from Linux, macOS and Windows hosts, including ARM64 Windows. Rust ranks them tier 2: crates whose build scripts pick a branch by `target_env = "msvc"` take the GNU branch for them. C and C++ dependencies use the LLVM C++ runtime, which `cargo-cross` selects for the cc crate.
 
+The `gnu` targets use the MinGW-w64 toolchain of cross-make with the UCRT. The C++ runtime is part of the binary: an executable with C++ code needs no DLL of the toolchain beside it.
+
 The `msvc` targets use the native toolchain on a Windows host. From Linux and macOS hosts, `cargo-cross` takes clang-cl, lld-link and llvm-ar from the clang toolchain of cross-make and downloads the MSVC CRT and the Windows SDK from Microsoft with [xwin](https://github.com/Jake-Shadle/xwin) into the cross-compiler directory. See [MSVC Targets](#msvc-targets) for the license and the limits.
 
 ### FreeBSD
@@ -400,9 +402,9 @@ Targets marked **build-std** have no prebuilt standard library in rustup. `cargo
 ### macOS
 
 - `x86_64-apple-darwin` - macOS Intel (x86_64)
-- `x86_64h-apple-darwin` - macOS Intel (x86_64h, optimized for Haswell+)
+- `x86_64h-apple-darwin` - macOS Intel (x86_64h, optimized for Haswell+, build-std)
 - `aarch64-apple-darwin` - macOS Apple Silicon (ARM64)
-- `arm64e-apple-darwin` - macOS Apple Silicon (ARM64e)
+- `arm64e-apple-darwin` - macOS Apple Silicon (ARM64e, build-std)
 
 ### Android
 
@@ -412,6 +414,8 @@ Targets marked **build-std** have no prebuilt standard library in rustup. `cargo
 - `arm-linux-androideabi` - Android ARM
 - `aarch64-linux-android` - Android ARM64
 - `riscv64-linux-android` - Android RISC-V 64-bit
+
+Libraries (`cdylib`) are laid out for devices with pages of 16 KB, which Android 15 runs on, whatever the NDK release in use.
 
 ### iOS
 
@@ -455,7 +459,7 @@ Targets marked **build-std** have no prebuilt standard library in rustup. `cargo
 | `crt-static` | Control CRT linking mode: `true` for static (+crt-static), `false` for dynamic (-crt-static), empty for target default (varies by target) | |
 | `build-std` | Use -Zbuild-std for building standard library from source (`true` for default, or specify crates like `core,alloc`) | `false` |
 | `args` | Additional arguments to pass to cargo command | |
-| `toolchain` | Rust toolchain to use (stable, nightly, etc.) | `stable` |
+| `toolchain` | Rust toolchain to use (stable, nightly, etc.) | The toolchain of the project (`rust-toolchain.toml`), else the default toolchain of rustup |
 | `cargo-trim-paths` | Set CARGO_TRIM_PATHS environment variable for reproducible builds | |
 | `no-embed-metadata` | Add -Zno-embed-metadata flag to cargo | `false` |
 | `rustc-bootstrap` | Set RUSTC_BOOTSTRAP environment variable: `1` for all crates, `-1` for stable behavior, or `crate_name` for specific crate | |
@@ -752,6 +756,8 @@ C and C++ dependencies compile against the headers of the CRT and link its runti
     targets: x86_64-unknown-linux-musl
     rustflags: "-C opt-level=3 -C codegen-units=1"
 ```
+
+`cargo-cross` passes the rustflags of the toolchains next to those of the project: they reach rustc through `CARGO_TARGET_<target>_RUSTFLAGS`, which Cargo joins with the `target` entries of `.cargo/config.toml`. A `RUSTFLAGS` or `CARGO_ENCODED_RUSTFLAGS` variable in the environment keeps the first place, as Cargo has it, and Cargo then ignores the rustflags of its configuration files; `target.<triple>.rustflags` in the configuration keeps them together.
 
 ### Cross-Make Version
 

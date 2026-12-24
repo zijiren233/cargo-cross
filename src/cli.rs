@@ -122,7 +122,9 @@ code generation, which is faster than running build.")]
     #[command(long_about = "\
 Run a binary or example of the local package.
 
-For cross-compilation targets, QEMU user-mode emulation is used to run the binary.")]
+A cross-compiled binary runs through the runner of its target: QEMU user-mode \
+emulation for Linux targets, Wine for Windows targets, Rosetta for x86_64 macOS \
+binaries on Apple Silicon. cargo-cross says so when the host has none of them.")]
     Run(BuildArgs),
 
     /// Run the tests
@@ -130,14 +132,18 @@ For cross-compilation targets, QEMU user-mode emulation is used to run the binar
     #[command(long_about = "\
 Execute all unit and integration tests and build examples of a local package.
 
-For cross-compilation targets, QEMU user-mode emulation is used to run tests.")]
+A cross-compiled test runs through the runner of its target: QEMU user-mode \
+emulation for Linux targets, Wine for Windows targets, Rosetta for x86_64 macOS \
+binaries on Apple Silicon. cargo-cross says so when the host has none of them.")]
     Test(BuildArgs),
 
     /// Run the benchmarks
     #[command(long_about = "\
 Execute all benchmarks of a local package.
 
-For cross-compilation targets, QEMU user-mode emulation is used to run benchmarks.")]
+A cross-compiled benchmark runs through the runner of its target: QEMU user-mode \
+emulation for Linux targets, Wine for Windows targets, Rosetta for x86_64 macOS \
+binaries on Apple Silicon. cargo-cross says so when the host has none of them.")]
     Bench(BuildArgs),
 
     /// Run Clippy lints on the current package
