@@ -140,7 +140,7 @@ async fn setup_msvc(
 
     // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)
     if !host.is_windows() && should_setup_runner(args) {
-        runner::setup_wine_runner(&mut env, rust_target);
+        runner::setup_wine_runner(&mut env, target_config.arch, rust_target, host, args);
     }
 
     color::log_success(&format!(
@@ -241,7 +241,7 @@ async fn setup_gnullvm(
 
     // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)
     if !host.is_windows() && should_setup_runner(args) {
-        runner::setup_wine_runner(&mut env, rust_target);
+        runner::setup_wine_runner(&mut env, target_config.arch, rust_target, host, args);
     }
 
     color::log_success(&format!(
@@ -325,7 +325,7 @@ async fn setup_mingw(
 
     // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)
     if !host.is_windows() && should_setup_runner(args) {
-        runner::setup_wine_runner(&mut env, rust_target);
+        runner::setup_wine_runner(&mut env, target_config.arch, rust_target, host, args);
     }
 
     color::log_success(&format!(

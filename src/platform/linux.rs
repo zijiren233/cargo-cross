@@ -90,6 +90,8 @@ pub async fn setup(
         } else if host.is_linux() {
             runner::setup_qemu_runner(&mut env, arch, &bin_prefix, &compiler_dir, args, host)
                 .await?;
+        } else {
+            runner::warn_without_runner(&env, args, rust_target, "no emulator runs it here");
         }
     }
 

@@ -206,12 +206,13 @@ impl CrossEnv {
             );
         }
 
-        // Set runner (Cargo uses uppercase)
+        // Set runner (Cargo uses uppercase); a runner the user set for the
+        // target in the environment stays
         if let Some(ref runner) = self.runner {
-            env.insert(
-                format!("CARGO_TARGET_{target_upper}_RUNNER"),
-                runner.clone(),
-            );
+            let key = format!("CARGO_TARGET_{target_upper}_RUNNER");
+            if std::env::var_os(&key).is_none() {
+                env.insert(key, runner.clone());
+            }
         }
 
         // Build PATH
@@ -502,6 +503,21 @@ mod tests {
         assert!(env.extra_env.get(key).unwrap().ends_with(" -DUSER=1"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_the_runner_the_user_set_stays() {
+        let key = "CARGO_TARGET_TESTRUNNER_UNKNOWN_LINUX_GNU_RUNNER";
+        let target = "testrunner-unknown-linux-gnu";
+        let mut env = CrossEnv::new();
+        env.set_runner("wine");
+        let vars = env.build_env(target, &HostPlatform::detect());
+        assert_eq!(vars.get(key), Some(&"wine".to_string()));
+
+        std::env::set_var(key, "my-runner");
+        let vars = env.build_env(target, &HostPlatform::detect());
+        std::env::remove_var(key);
+        assert!(!vars.contains_key(key));
     }
 
     #[test]

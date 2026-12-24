@@ -87,6 +87,7 @@ async fn setup_native(
         "Using native macOS toolchain for {}",
         color::yellow(rust_target)
     ));
+    crate::runner::warn_for_ios(&env, args, rust_target, is_simulator, host);
 
     Ok(env)
 }
@@ -213,6 +214,7 @@ async fn setup_ioscross(
         "Configured iOS toolchain for {}",
         color::yellow(rust_target)
     ));
+    crate::runner::warn_for_ios(&env, args, rust_target, is_simulator, host);
 
     Ok(env)
 }

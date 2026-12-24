@@ -6,6 +6,7 @@ use crate::config::{Arch, HostPlatform};
 use crate::download::download_and_extract;
 use crate::env::CrossEnv;
 use crate::error::Result;
+use crate::platform::should_setup_runner;
 use std::path::Path;
 use tokio::fs;
 
@@ -19,6 +20,11 @@ pub async fn setup_qemu_runner(
     host: &HostPlatform,
 ) -> Result<()> {
     let Some(qemu_binary) = arch.qemu_binary_name() else {
+        color::log_warning(&format!(
+            "No QEMU for {} on {}: test and run get no runner",
+            color::yellow(arch.as_str()),
+            color::yellow(host.os)
+        ));
         return Ok(());
     };
 
@@ -39,24 +45,30 @@ pub async fn setup_qemu_runner(
         download_and_extract(&download_url, &qemu_dir, None, args.github_proxy.as_deref()).await?;
     }
 
-    if qemu_path.exists() {
-        // Add QEMU directory to PATH
-        env.add_path(&qemu_dir);
-
-        // Set runner using command name (relies on PATH) with sysroot
-        let sysroot = compiler_dir.join(bin_prefix);
-        if sysroot.join("lib").exists() {
-            env.set_runner(format!("{} -L {}", qemu_binary, sysroot.display()));
-        } else {
-            env.set_runner(qemu_binary);
-        }
-
-        color::log_success(&format!(
-            "Configured QEMU runner: {} for {}",
-            color::yellow(qemu_binary),
-            color::yellow(arch.as_str())
+    if !qemu_path.exists() {
+        color::log_warning(&format!(
+            "{} not found after the download: test and run get no runner",
+            color::yellow(qemu_binary)
         ));
+        return Ok(());
     }
+
+    // Add QEMU directory to PATH
+    env.add_path(&qemu_dir);
+
+    // Set runner using command name (relies on PATH) with sysroot
+    let sysroot = compiler_dir.join(bin_prefix);
+    if sysroot.join("lib").exists() {
+        env.set_runner(format!("{} -L {}", qemu_binary, sysroot.display()));
+    } else {
+        env.set_runner(qemu_binary);
+    }
+
+    color::log_success(&format!(
+        "Configured QEMU runner: {} for {}",
+        color::yellow(qemu_binary),
+        color::yellow(arch.as_str())
+    ));
 
     Ok(())
 }
@@ -197,15 +209,63 @@ docker exec "$CONTAINER_ID" /usr/bin/$QEMU_BINARY -L /sysroot /tmp/$BINARY_NAME 
     Ok(())
 }
 
-/// Setup Wine runner for Windows targets
-pub fn setup_wine_runner(env: &mut CrossEnv, rust_target: &str) {
-    if which::which("wine").is_ok() {
-        env.set_runner("wine");
-        color::log_success(&format!(
-            "Configured Wine runner for {}",
-            color::yellow(rust_target)
+/// Say so when a command that executes the binaries of the target gets no
+/// runner: cargo would try to start them on the host and fail its own way
+pub fn warn_without_runner(env: &CrossEnv, args: &Args, rust_target: &str, reason: &str) {
+    if should_setup_runner(args) && env.runner.is_none() {
+        color::log_warning(&format!(
+            "No runner for {}: test and run cannot execute its binaries here, {}",
+            color::yellow(rust_target),
+            reason
         ));
     }
+}
+
+/// The executables of an iOS target run on the host alone when it is a
+/// simulator target of the architecture of the host
+pub fn warn_for_ios(
+    env: &CrossEnv,
+    args: &Args,
+    rust_target: &str,
+    is_simulator: bool,
+    host: &HostPlatform,
+) {
+    let simulator_of_the_host = is_simulator && rust_target.split('-').next() == Some(host.arch);
+    if !simulator_of_the_host {
+        warn_without_runner(env, args, rust_target, "they need a device or a simulator");
+    }
+}
+
+/// Setup Wine runner for Windows targets on the other hosts
+pub fn setup_wine_runner(
+    env: &mut CrossEnv,
+    arch: Arch,
+    rust_target: &str,
+    host: &HostPlatform,
+    args: &Args,
+) {
+    // Wine translates the calls of a system, the processor of the host runs
+    // the code itself
+    if !host.can_run_natively(arch) {
+        warn_without_runner(
+            env,
+            args,
+            rust_target,
+            "wine cannot run its architecture here",
+        );
+        return;
+    }
+    if which::which("wine").is_err() {
+        warn_without_runner(env, args, rust_target, "wine is not installed");
+        return;
+    }
+    // Wine reports every call of the system otherwise
+    env.set_default_env("WINEDEBUG", "-all");
+    env.set_runner("wine");
+    color::log_success(&format!(
+        "Configured Wine runner for {}",
+        color::yellow(rust_target)
+    ));
 }
 
 /// Setup Rosetta runner for `x86_64` Darwin binaries on ARM Darwin hosts
@@ -239,4 +299,43 @@ pub fn setup_rosetta_runner(
         "Configured Rosetta runner for {}",
         color::yellow(rust_target)
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cli::{BuildArgs, Command};
+
+    fn args(needs_runner: bool) -> Args {
+        Args {
+            toolchain: None,
+            command: if needs_runner {
+                Command::test()
+            } else {
+                Command::build()
+            },
+            targets: vec!["x86_64-pc-windows-gnu".to_string()],
+            no_cargo_target: false,
+            init_runner: false,
+            cross_make_version: "test".to_string(),
+            cross_compiler_dir: std::env::temp_dir(),
+            build: BuildArgs::default(),
+        }
+    }
+
+    #[test]
+    fn test_wine_runs_what_the_processor_of_the_host_runs() {
+        let host = HostPlatform::detect();
+        for arch in [Arch::X86_64, Arch::Aarch64, Arch::I686] {
+            let mut env = CrossEnv::new();
+            setup_wine_runner(&mut env, arch, "x86_64-pc-windows-gnu", &host, &args(true));
+            if !host.can_run_natively(arch) {
+                assert!(env.runner.is_none(), "{arch:?}");
+                assert!(!env.extra_env.contains_key("WINEDEBUG"));
+            } else if which::which("wine").is_ok() {
+                assert_eq!(env.runner.as_deref(), Some("wine"), "{arch:?}");
+                assert_eq!(env.extra_env.get("WINEDEBUG"), Some(&"-all".to_string()));
+            }
+        }
+    }
 }
