@@ -255,6 +255,15 @@ async fn setup_gnullvm(
         "c++",
     );
 
+    // libclang rejects the triple of a gnullvm target, which bindgen hands it
+    // as it finds no other: clang knows the target under the name of mingw,
+    // whose headers the toolchain keeps next to the libraries
+    let bindgen_args = format!(
+        "--target={bin_prefix} -isystem{}",
+        quoted(&toolchain_dir.join(&bin_prefix).join("include"))
+    );
+    env.set_bindgen_args(rust_target, bindgen_args);
+
     // Set CROSS_COMPILE prefix for cc crate and other build systems
     setup_cross_compile_prefix(&mut env, &bin_prefix);
 
