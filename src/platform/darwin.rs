@@ -180,6 +180,7 @@ async fn setup_osxcross(
     env.set_cc(format!("{tool_prefix}-clang"));
     env.set_cxx(format!("{tool_prefix}-clang++"));
     env.set_ar(format!("{tool_prefix}-ar"));
+    env.set_ranlib(format!("{tool_prefix}-ranlib"));
     env.set_linker(format!("{tool_prefix}-clang"));
     env.add_path(osxcross_dir.join("bin"));
     env.add_path(osxcross_dir.join("clang/bin"));

@@ -827,6 +827,7 @@ mod tests {
         env.set_cc("C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-gcc.exe");
         env.set_cxx("C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-g++.exe");
         env.set_ar("C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-ar.exe");
+        env.set_ranlib("C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-ranlib.exe");
         env.set_linker("C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-gcc.exe");
         env.set_sysroot(PathBuf::from(
             "C:/toolchains/freebsd/x86_64-unknown-freebsd13",
@@ -839,6 +840,9 @@ mod tests {
         assert!(rendered.contains("set(CMAKE_SYSTEM_PROCESSOR \"amd64\")"));
         assert!(rendered.contains(
             "set(CMAKE_C_COMPILER \"C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-gcc.exe\")"
+        ));
+        assert!(rendered.contains(
+            "set(CMAKE_RANLIB \"C:/toolchains/freebsd/bin/x86_64-unknown-freebsd13-ranlib.exe\")"
         ));
         assert!(rendered
             .contains("set(CMAKE_SYSROOT \"C:/toolchains/freebsd/x86_64-unknown-freebsd13\")"));

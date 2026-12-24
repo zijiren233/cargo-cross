@@ -81,10 +81,9 @@ pub async fn setup(
     let clang_ext = if host.is_windows() { ".cmd" } else { "" };
     env.set_cc(format!("{clang_prefix}-clang{clang_ext}"));
     env.set_cxx(format!("{clang_prefix}-clang++{clang_ext}"));
-    env.set_ar(format!(
-        "llvm-ar{}",
-        if host.is_windows() { ".exe" } else { "" }
-    ));
+    let tool_ext = if host.is_windows() { ".exe" } else { "" };
+    env.set_ar(format!("llvm-ar{tool_ext}"));
+    env.set_ranlib(format!("llvm-ranlib{tool_ext}"));
     env.set_linker(format!("{clang_prefix}-clang{clang_ext}"));
     env.add_path(&clang_base_dir);
 

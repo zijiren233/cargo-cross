@@ -60,6 +60,7 @@ pub async fn setup(
     env.set_cc(&gcc_name);
     env.set_cxx(format!("{bin_prefix}-g++{exe_ext}"));
     env.set_ar(format!("{bin_prefix}-ar{exe_ext}"));
+    env.set_ranlib(format!("{bin_prefix}-ranlib{exe_ext}"));
     let linker = if arch == Arch::Powerpc {
         write_linker_wrapper(args, host, &bin_prefix, &gcc_path).await?
     } else {

@@ -94,6 +94,12 @@ async fn setup_msvc(
             .display()
             .to_string(),
     );
+    env.set_ranlib(
+        llvm_bin
+            .join(format!("llvm-ranlib{exe_ext}"))
+            .display()
+            .to_string(),
+    );
     env.set_linker(
         llvm_bin
             .join(format!("lld-link{exe_ext}"))
@@ -211,6 +217,7 @@ async fn setup_gnullvm(
     env.set_cc(&clang);
     env.set_cxx(format!("{bin_prefix}-clang++{exe_ext}"));
     env.set_ar(format!("{bin_prefix}-ar{exe_ext}"));
+    env.set_ranlib(format!("{bin_prefix}-ranlib{exe_ext}"));
     env.set_linker(&clang);
     env.add_path(toolchain_dir.join("bin"));
     env.add_path(toolchain_dir.join("clang").join("bin"));
@@ -287,6 +294,7 @@ async fn setup_mingw(
     env.set_cc(&gcc_name);
     env.set_cxx(format!("{bin_prefix}-g++{exe_ext}"));
     env.set_ar(format!("{bin_prefix}-ar{exe_ext}"));
+    env.set_ranlib(format!("{bin_prefix}-ranlib{exe_ext}"));
     env.set_linker(&gcc_name);
     env.add_path(&bin_dir);
 

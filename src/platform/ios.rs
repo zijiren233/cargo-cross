@@ -176,6 +176,7 @@ async fn setup_ioscross(
     env.set_cc(format!("{arch_prefix}-apple-darwin11-clang"));
     env.set_cxx(format!("{arch_prefix}-apple-darwin11-clang++"));
     env.set_ar(format!("{arch_prefix}-apple-darwin11-ar"));
+    env.set_ranlib(format!("{arch_prefix}-apple-darwin11-ranlib"));
     env.set_linker(format!("{arch_prefix}-apple-darwin11-clang"));
     env.add_path(compiler_dir.join("bin"));
     env.add_path(compiler_dir.join("clang/bin"));

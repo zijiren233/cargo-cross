@@ -24,6 +24,10 @@ pub struct CrossEnv {
     pub cxx: Option<String>,
     /// Target archiver
     pub ar: Option<String>,
+    /// Target ranlib, which the cmake crate, openssl-src and other build
+    /// systems look up under this name, and which would be the one of the
+    /// host otherwise
+    pub ranlib: Option<String>,
     /// Target linker (for Cargo)
     pub linker: Option<String>,
     /// Target runner (for test/run commands)
@@ -71,6 +75,11 @@ impl CrossEnv {
     /// Set archiver
     pub fn set_ar(&mut self, ar: impl Into<String>) {
         self.ar = Some(ar.into());
+    }
+
+    /// Set ranlib
+    pub fn set_ranlib(&mut self, ranlib: impl Into<String>) {
+        self.ranlib = Some(ranlib.into());
     }
 
     /// Set linker
@@ -184,6 +193,9 @@ impl CrossEnv {
         }
         if let Some(ref ar) = self.ar {
             env.insert(format!("AR_{target_lower}"), ar.clone());
+        }
+        if let Some(ref ranlib) = self.ranlib {
+            env.insert(format!("RANLIB_{target_lower}"), ranlib.clone());
         }
 
         // Set linker (Cargo uses uppercase)
@@ -399,6 +411,7 @@ mod tests {
         env.set_cc("aarch64-linux-gnu-gcc");
         env.set_cxx("aarch64-linux-gnu-g++");
         env.set_ar("aarch64-linux-gnu-ar");
+        env.set_ranlib("aarch64-linux-gnu-ranlib");
         env.set_linker("aarch64-linux-gnu-gcc");
 
         let host = HostPlatform::detect();
@@ -416,9 +429,14 @@ mod tests {
             vars.get("AR_aarch64_unknown_linux_gnu"),
             Some(&"aarch64-linux-gnu-ar".to_string())
         );
+        assert_eq!(
+            vars.get("RANLIB_aarch64_unknown_linux_gnu"),
+            Some(&"aarch64-linux-gnu-ranlib".to_string())
+        );
         assert!(!vars.contains_key("CC"));
         assert!(!vars.contains_key("CXX"));
         assert!(!vars.contains_key("AR"));
+        assert!(!vars.contains_key("RANLIB"));
         assert!(!vars.contains_key("CMAKE_C_COMPILER"));
         assert!(!vars.contains_key("CMAKE_CXX_COMPILER"));
         assert!(!vars.contains_key("CMAKE_AR"));

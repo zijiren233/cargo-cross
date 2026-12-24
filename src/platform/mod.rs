@@ -152,6 +152,10 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
         .ar
         .as_deref()
         .map(|tool| resolve_tool_path(tool, &cross_env.path));
+    let ranlib = cross_env
+        .ranlib
+        .as_deref()
+        .map(|tool| resolve_tool_path(tool, &cross_env.path));
     let linker = cross_env
         .linker
         .as_deref()
@@ -165,6 +169,9 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     }
     if let Some(path) = ar.as_deref() {
         push_cmake_set_path(&mut lines, "CMAKE_AR", path);
+    }
+    if let Some(path) = ranlib.as_deref() {
+        push_cmake_set_path(&mut lines, "CMAKE_RANLIB", path);
     }
     if let Some(path) = linker.as_deref() {
         push_cmake_set_path(&mut lines, "CMAKE_LINKER", path);

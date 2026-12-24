@@ -58,6 +58,7 @@ pub async fn setup(
     env.set_cc(&gcc_name);
     env.set_cxx(format!("{bin_prefix}-g++{exe_ext}"));
     env.set_ar(format!("{bin_prefix}-ar{exe_ext}"));
+    env.set_ranlib(format!("{bin_prefix}-ranlib{exe_ext}"));
     env.set_linker(&gcc_name);
     env.add_path(&bin_dir);
 
