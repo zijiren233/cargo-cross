@@ -73,17 +73,11 @@ async fn setup_native(
         ));
     }
 
-    // Set deployment target to match Rust's minimum iOS version
-    // This ensures C code (e.g., aws-lc-sys) is compiled with the same minimum version
-    // as the Rust target, avoiding symbol mismatches like ___chkstk_darwin
-    let deployment_target = if is_simulator {
-        "IPHONE_SIMULATOR_DEPLOYMENT_TARGET"
-    } else {
-        "IPHONEOS_DEPLOYMENT_TARGET"
-    };
-    // Use iOS 12.0 as minimum - this is a reasonable baseline that has ___chkstk_darwin
-    // and is compatible with modern Rust iOS targets
-    env.set_env(deployment_target, "12.0");
+    // The minimum version of Rust for the C code as well, so that both agree
+    // on the symbols the system has, as ___chkstk_darwin. One variable serves
+    // the device and the simulator: it is the one rustc, the cc crate and
+    // clang read, and rustc follows a value of the user.
+    env.set_default_env("IPHONEOS_DEPLOYMENT_TARGET", "12.0");
 
     // Setup CMake generator if specified
     setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
@@ -207,13 +201,8 @@ async fn setup_ioscross(
         }
     }
 
-    // Set deployment target to ensure C code uses compatible minimum version
-    let deployment_target = if is_simulator {
-        "IPHONE_SIMULATOR_DEPLOYMENT_TARGET"
-    } else {
-        "IPHONEOS_DEPLOYMENT_TARGET"
-    };
-    env.set_env(deployment_target, "12.0");
+    // The minimum version of Rust for the C code as well, as in the native setup
+    env.set_default_env("IPHONEOS_DEPLOYMENT_TARGET", "12.0");
 
     // Setup CMake generator if specified
     setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());

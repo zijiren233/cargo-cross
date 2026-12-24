@@ -155,6 +155,15 @@ impl CrossEnv {
         self.extra_env.insert(key.into(), value.into());
     }
 
+    /// Set an environment variable the user left unset: a value in the
+    /// environment of cargo-cross itself stays, it is what the user chose
+    pub fn set_default_env(&mut self, key: impl Into<String>, value: impl Into<String>) {
+        let key = key.into();
+        if std::env::var_os(&key).is_none_or(|value| value.is_empty()) {
+            self.extra_env.insert(key, value.into());
+        }
+    }
+
     /// Build environment variables for a target
     #[must_use]
     pub fn build_env(&self, target: &str, host: &HostPlatform) -> HashMap<String, String> {
@@ -475,5 +484,26 @@ mod tests {
         assert!(env.extra_env.get(key).unwrap().ends_with(" -DUSER=1"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_a_default_variable_gives_way_to_one_of_the_user() {
+        let key = "CARGO_CROSS_TEST_DEFAULT_VARIABLE";
+        let mut env = CrossEnv::new();
+        env.set_default_env(key, "default");
+        assert_eq!(env.extra_env.get(key), Some(&"default".to_string()));
+
+        // A value of the user stays, an empty one counts as unset
+        for value in ["13.0", ""] {
+            std::env::set_var(key, value);
+            let mut env = CrossEnv::new();
+            env.set_default_env(key, "default");
+            std::env::remove_var(key);
+            if value.is_empty() {
+                assert_eq!(env.extra_env.get(key), Some(&"default".to_string()));
+            } else {
+                assert!(!env.extra_env.contains_key(key));
+            }
+        }
     }
 }

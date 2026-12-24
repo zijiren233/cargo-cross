@@ -149,7 +149,9 @@ async fn setup_osxcross(
 
     // Set osxcross environment
     env.set_env("OSXCROSS_MP_INC", "1");
-    env.set_env("MACOSX_DEPLOYMENT_TARGET", "10.12");
+    // The minimum version of Rust for the C code as well, so that both agree
+    // on the symbols the system has; rustc follows a value of the user
+    env.set_default_env("MACOSX_DEPLOYMENT_TARGET", "10.12");
 
     // Enable osxcross debug output in verbose mode
     if args.verbose_level > 0 {
