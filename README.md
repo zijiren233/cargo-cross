@@ -395,6 +395,8 @@ The `msvc` targets use the native toolchain on a Windows host. From Linux and ma
 
 Targets marked **build-std** have no prebuilt standard library in rustup. `cargo-cross` builds it from source, which needs the nightly toolchain with the `rust-src` component.
 
+`powerpc-unknown-freebsd` links through a script of `cargo-cross` that drops the `--target` argument rustc passes. On a Windows host the script is a batch file, which limits the length of the link command, so a crate with many objects may fail to link there.
+
 ### macOS
 
 - `x86_64-apple-darwin` - macOS Intel (x86_64)
