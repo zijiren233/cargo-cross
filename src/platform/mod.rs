@@ -605,6 +605,36 @@ pub async fn link_static_cxx_runtime(compiler_dir: &Path, target_prefix: &str) -
     Some(target_dir)
 }
 
+/// Write a `libc++.so` for the linker in place of the one in the libraries
+/// of the target, when that script names a file where the sysroot does not
+/// keep it: the toolchains of FreeBSD keep every library in one directory,
+/// while the script of the system names `/usr/lib/libcxxrt.so`. A crate that
+/// links `c++` on its own, as `link-cplusplus` does for FreeBSD, could not
+/// link then. Returns the directory of the script.
+pub async fn link_libcxx_script(target_lib: &Path, compiler_dir: &Path) -> Option<PathBuf> {
+    match tokio::fs::read_to_string(target_lib.join("libc++.so")).await {
+        // A library instead of a script is not UTF-8
+        Ok(script) if script.contains("/usr/lib/libcxxrt.so") => {}
+        _ => return None,
+    }
+    for name in ["libc++.so.1", "libcxxrt.so"] {
+        if !target_lib.join(name).is_file() {
+            return None;
+        }
+    }
+    let target_dir = compiler_dir.join("target-lib");
+    tokio::fs::create_dir_all(&target_dir).await.ok()?;
+    // By their names: the linker finds both where it finds every other
+    // library of the target
+    tokio::fs::write(
+        target_dir.join("libc++.so"),
+        "GROUP ( libc++.so.1 libcxxrt.so )\n",
+    )
+    .await
+    .ok()?;
+    Some(target_dir)
+}
+
 /// Link `llvm-ar` under the name `llvm-lib`: by its name it takes the command
 /// line of lib, which is the one CMake gives the archiver of a target of the
 /// MSVC ABI. Returns the path of the link.
@@ -1160,6 +1190,43 @@ mod tests {
         std::fs::write(llvm_bin.join("llvm-ar.exe"), "archiver").unwrap();
         let link = link_lib_archiver(&dir, &llvm_bin, ".exe").await.unwrap();
         assert_eq!(link, dir.join("cmake-bin").join("llvm-lib.exe"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_a_script_that_names_a_file_the_sysroot_does_not_have_is_replaced() {
+        let dir = std::env::temp_dir().join(format!("cargo-cross-libcxx-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let toolchain = dir.join("x86_64-unknown-freebsd13-cross-v0");
+        let lib = toolchain.join("x86_64-unknown-freebsd13").join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        // Without the script there is nothing to replace
+        assert!(link_libcxx_script(&lib, &toolchain).await.is_none());
+
+        std::fs::write(
+            lib.join("libc++.so"),
+            "GROUP ( /lib/libc++.so.1 /usr/lib/libcxxrt.so )\n",
+        )
+        .unwrap();
+        // Without the libraries the script names
+        assert!(link_libcxx_script(&lib, &toolchain).await.is_none());
+        std::fs::write(lib.join("libc++.so.1"), "library").unwrap();
+        std::fs::write(lib.join("libcxxrt.so"), "runtime").unwrap();
+
+        let own = link_libcxx_script(&lib, &toolchain).await.unwrap();
+        assert_eq!(own, toolchain.join("target-lib"));
+        assert_eq!(
+            std::fs::read_to_string(own.join("libc++.so")).unwrap(),
+            "GROUP ( libc++.so.1 libcxxrt.so )\n"
+        );
+
+        // A script that names no path is fine as it is
+        std::fs::write(lib.join("libc++.so"), "GROUP ( libc++.so.1 libcxxrt.so )\n").unwrap();
+        assert!(link_libcxx_script(&lib, &toolchain).await.is_none());
+        // Nor does a library in its place need one
+        std::fs::write(lib.join("libc++.so"), [0x7f, b'E', b'L', b'F', 0, 1, 2, 3]).unwrap();
+        assert!(link_libcxx_script(&lib, &toolchain).await.is_none());
 
         let _ = std::fs::remove_dir_all(&dir);
     }
