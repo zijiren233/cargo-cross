@@ -5,7 +5,9 @@ use crate::color;
 use crate::config::{Arch, HostPlatform, TargetConfig};
 use crate::env::{link_static_libgcc, set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
-use crate::platform::{setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain};
+use crate::platform::{
+    link_target_tools, setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain,
+};
 use std::path::Path;
 
 /// Setup FreeBSD cross-compilation environment
@@ -65,6 +67,12 @@ pub async fn setup(
     };
     env.set_linker(linker);
     env.add_path(&bin_dir);
+
+    // The tools under the name of the target as well, for the build systems
+    // that look them up that way
+    if let Some(target_bin) = link_target_tools(&compiler_dir, &bin_prefix, rust_target).await {
+        env.add_path(target_bin);
+    }
 
     // The cc crate links c++, the library of clang, for the FreeBSD targets
     // whatever the compiler; the toolchain of cross-make is GCC, so C++ code

@@ -420,6 +420,78 @@ pub fn setup_cross_compile_prefix(env: &mut CrossEnv, bin_prefix: &str) {
         .insert("CROSS_COMPILE".to_string(), format!("{bin_prefix}-"));
 }
 
+/// Put the tools of a GCC toolchain on the path under the name of the Rust
+/// target as well: every `<prefix>-<tool>` of the `bin` directory of the
+/// toolchain linked in `<compiler_dir>/target-bin` as `<target>-<tool>`.
+/// Returns the directory when it holds tools.
+///
+/// Build systems that follow the convention of configure look a tool up as
+/// `<host>-<tool>` with the Rust target as the host, as jemalloc-sys does.
+/// The toolchain of cross-make names its tools with a prefix of its own, such
+/// as x86_64-linux-musl, so the lookup fails and the tool of the host is
+/// taken instead, which may mishandle the objects of the target: the ar of
+/// macOS drops every member that is not Mach-O and still exits with success.
+///
+/// The link is symbolic: the compilers find cc1 and the other programs of GCC
+/// through their own path, which they resolve through the link. Where a
+/// symbolic link needs a privilege the user lacks, as on Windows, the tools
+/// that do not depend on their path are hard linked and the others left out.
+pub async fn link_target_tools(
+    compiler_dir: &Path,
+    bin_prefix: &str,
+    rust_target: &str,
+) -> Option<PathBuf> {
+    if bin_prefix == rust_target {
+        return None;
+    }
+    let compiler_dir = resolve_path_from_current_dir(compiler_dir).ok()?;
+    let target_dir = compiler_dir.join("target-bin");
+    let prefix = format!("{bin_prefix}-");
+    let mut entries = tokio::fs::read_dir(compiler_dir.join("bin")).await.ok()?;
+    let mut linked = false;
+    while let Ok(Some(entry)) = entries.next_entry().await {
+        let is_file = entry.file_type().await.is_ok_and(|kind| kind.is_file());
+        let name = entry.file_name();
+        let Some(tool) = name.to_str().and_then(|name| name.strip_prefix(&prefix)) else {
+            continue;
+        };
+        if !is_file {
+            continue;
+        }
+        let path = entry.path();
+        let link = target_dir.join(format!("{rust_target}-{tool}"));
+        linked |= link_tool(&path, &link, tool).await;
+    }
+    linked.then_some(target_dir)
+}
+
+/// Link a tool under a new name, replacing a link of an earlier run
+async fn link_tool(tool: &Path, link: &Path, name: &str) -> bool {
+    let Some(dir) = link.parent() else {
+        return false;
+    };
+    if tokio::fs::create_dir_all(dir).await.is_err() {
+        return false;
+    }
+    let _ = tokio::fs::remove_file(link).await;
+    if tokio::fs::symlink(tool, link).await.is_ok() {
+        return true;
+    }
+    if finds_programs_next_to_itself(name) {
+        return false;
+    }
+    tokio::fs::hard_link(tool, link).await.is_ok()
+}
+
+/// Whether a program of a GCC toolchain finds other programs or data through
+/// its own path, so that a hard link elsewhere breaks it: the compilers find
+/// cc1 and their plugins there, and ld its linker scripts
+fn finds_programs_next_to_itself(name: &str) -> bool {
+    ["gcc", "g++", "cpp", "gfortran", "ld"]
+        .iter()
+        .any(|start| name.starts_with(start))
+}
+
 /// Setup library path for Darwin/iOS linker binaries
 ///
 /// The Darwin/iOS linker binaries from cross-compilation toolchains need to find their
@@ -790,6 +862,59 @@ mod tests {
         // Test x32 gnu bin prefix
         let bin_prefix = get_linux_bin_prefix(Arch::X86_64, Libc::Gnu, Some(Abi::X32));
         assert_eq!(bin_prefix, "x86_64-linux-gnux32");
+    }
+
+    #[tokio::test]
+    async fn test_target_tools_are_linked_under_the_name_of_the_target() {
+        let dir =
+            std::env::temp_dir().join(format!("cargo-cross-target-tools-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("bin")).unwrap();
+        let tool = |name: &str| format!("x86_64-linux-musl-{name}");
+        std::fs::write(dir.join("bin").join(tool("ar")), tool("ar")).unwrap();
+        std::fs::write(dir.join("bin").join(tool("gcc")), tool("gcc")).unwrap();
+        std::fs::write(dir.join("bin").join("other-ar"), "other-ar").unwrap();
+
+        let target_dir = link_target_tools(&dir, "x86_64-linux-musl", "x86_64-unknown-linux-musl")
+            .await
+            .unwrap();
+        assert_eq!(target_dir, dir.join("target-bin"));
+        let name_of = |name: &str| format!("x86_64-unknown-linux-musl-{name}");
+        assert_eq!(
+            std::fs::read_to_string(target_dir.join(name_of("ar"))).unwrap(),
+            tool("ar")
+        );
+        // The compiler is reached through a symbolic link, which it resolves
+        // to find its own programs
+        #[cfg(unix)]
+        assert_eq!(
+            std::fs::read_link(target_dir.join(name_of("gcc"))).unwrap(),
+            dir.join("bin").join(tool("gcc"))
+        );
+        // A tool of another prefix stays out
+        assert!(!target_dir
+            .join("x86_64-unknown-linux-musl-other-ar")
+            .exists());
+
+        // A second run replaces the links; the tool written anew is another file
+        std::fs::remove_file(dir.join("bin").join(tool("ar"))).unwrap();
+        std::fs::write(dir.join("bin").join(tool("ar")), "new").unwrap();
+        link_target_tools(&dir, "x86_64-linux-musl", "x86_64-unknown-linux-musl")
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_to_string(target_dir.join(name_of("ar"))).unwrap(),
+            "new"
+        );
+
+        // The prefix of the NetBSD target x86_64 is the name of the target
+        assert!(
+            link_target_tools(&dir, "x86_64-unknown-netbsd", "x86_64-unknown-netbsd")
+                .await
+                .is_none()
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -6,8 +6,8 @@ use crate::config::{HostPlatform, Libc, TargetConfig, DEFAULT_GLIBC_VERSION};
 use crate::env::{link_static_libgcc, set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::Result;
 use crate::platform::{
-    get_linux_bin_prefix, get_linux_folder_name, setup_cmake, setup_cross_compile_prefix,
-    setup_generic_cmake_toolchain, should_setup_runner,
+    get_linux_bin_prefix, get_linux_folder_name, link_target_tools, setup_cmake,
+    setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner,
 };
 use crate::runner;
 
@@ -52,6 +52,12 @@ pub async fn setup(
     env.set_ar(format!("{bin_prefix}-ar{exe_ext}"));
     env.set_linker(&gcc_name);
     env.add_path(&bin_dir);
+
+    // The tools under the name of the target as well, for the build systems
+    // that look them up that way
+    if let Some(target_bin) = link_target_tools(&compiler_dir, &bin_prefix, rust_target).await {
+        env.add_path(target_bin);
+    }
 
     // Add library search paths from gcc to rustc
     set_gcc_lib_paths(&mut env, &compiler_dir, &bin_prefix);
