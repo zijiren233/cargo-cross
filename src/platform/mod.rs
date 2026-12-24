@@ -492,6 +492,44 @@ fn finds_programs_next_to_itself(name: &str) -> bool {
         .any(|start| name.starts_with(start))
 }
 
+/// Put the static C++ runtime of a GCC toolchain ahead of its shared one:
+/// a link to `<compiler_dir>/<prefix>/lib/libstdc++.a` in
+/// `<compiler_dir>/target-lib`, a directory to search before the toolchain.
+/// Returns the directory when the toolchain holds the static runtime.
+///
+/// The cc crate has rustc link `stdc++` for a C++ dependency, and the linker
+/// takes shared libraries at that place. The toolchain holds the import
+/// library of `libstdc++-6.dll` next to the static runtime and finds that
+/// first, so the binary needed the DLL beside it, on every machine it runs
+/// on. The linker takes a shared library only where it finds one: with the
+/// static runtime alone in the directory that comes first, the runtime
+/// becomes part of the binary.
+pub async fn link_static_cxx_runtime(compiler_dir: &Path, target_prefix: &str) -> Option<PathBuf> {
+    let compiler_dir = resolve_path_from_current_dir(compiler_dir).ok()?;
+    let runtime = compiler_dir
+        .join(target_prefix)
+        .join("lib")
+        .join("libstdc++.a");
+    if !runtime.is_file() {
+        return None;
+    }
+    let target_dir = compiler_dir.join("target-lib");
+    tokio::fs::create_dir_all(&target_dir).await.ok()?;
+    let link = target_dir.join("libstdc++.a");
+    // The link is written anew: a run may follow a toolchain written anew
+    let _ = tokio::fs::remove_file(&link).await;
+    let linked = match tokio::fs::symlink(&runtime, &link).await {
+        Ok(()) => Ok(()),
+        // A symbolic link needs a privilege on Windows that a user may lack
+        Err(error) => tokio::fs::hard_link(&runtime, &link).await.or(Err(error)),
+    };
+    // A run at the same time may have written the link in between
+    if linked.is_err() && !link.exists() {
+        return None;
+    }
+    Some(target_dir)
+}
+
 /// Setup library path for Darwin/iOS linker binaries
 ///
 /// The Darwin/iOS linker binaries from cross-compilation toolchains need to find their
@@ -913,6 +951,41 @@ mod tests {
                 .await
                 .is_none()
         );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_the_static_cxx_runtime_comes_ahead_of_the_shared_one() {
+        let dir =
+            std::env::temp_dir().join(format!("cargo-cross-cxx-runtime-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        // A toolchain without the static runtime gets no directory
+        assert!(link_static_cxx_runtime(&dir, "x86_64-w64-mingw32")
+            .await
+            .is_none());
+
+        let lib = dir.join("x86_64-w64-mingw32").join("lib");
+        std::fs::create_dir_all(&lib).unwrap();
+        std::fs::write(lib.join("libstdc++.a"), "static").unwrap();
+        std::fs::write(lib.join("libstdc++.dll.a"), "import").unwrap();
+
+        let target_dir = link_static_cxx_runtime(&dir, "x86_64-w64-mingw32")
+            .await
+            .unwrap();
+        assert_eq!(target_dir, dir.join("target-lib"));
+        // The directory holds the static runtime alone: the import library
+        // stays in the directory of the toolchain
+        let link = target_dir.join("libstdc++.a");
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "static");
+        assert!(!target_dir.join("libstdc++.dll.a").exists());
+
+        // A second run follows a runtime written anew
+        std::fs::write(lib.join("libstdc++.a"), "new").unwrap();
+        link_static_cxx_runtime(&dir, "x86_64-w64-mingw32")
+            .await
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "new");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

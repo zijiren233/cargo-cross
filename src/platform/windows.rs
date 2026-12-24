@@ -7,8 +7,8 @@ use crate::config::{Arch, HostPlatform, Libc, TargetConfig};
 use crate::env::{set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
 use crate::platform::{
-    link_target_tools, setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain,
-    should_setup_runner,
+    link_static_cxx_runtime, link_target_tools, setup_cmake, setup_cross_compile_prefix,
+    setup_generic_cmake_toolchain, should_setup_runner,
 };
 use crate::runner;
 use std::path::Path;
@@ -294,6 +294,12 @@ async fn setup_mingw(
     // that look them up that way
     if let Some(target_bin) = link_target_tools(&compiler_dir, &bin_prefix, rust_target).await {
         env.add_path(target_bin);
+    }
+
+    // The C++ runtime becomes part of the binary, so the directory with its
+    // static copy comes before the directories of the toolchain
+    if let Some(target_lib) = link_static_cxx_runtime(&compiler_dir, &bin_prefix).await {
+        env.add_library_search(target_lib);
     }
 
     // Add library search paths from gcc to rustc
