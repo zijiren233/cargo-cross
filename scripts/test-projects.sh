@@ -12,8 +12,10 @@
 # Every project is cloned once, built for every target in turn, and its
 # target directory is removed after the build. The build log of a project is
 # kept in <work>/log, the results in <work>/results.tsv, and the first error
-# lines of a failed build go to the standard output. The exit status is the
-# number of failed builds, capped at 125.
+# lines of a failed build go to the standard output. An executable of a
+# Windows target has to get by with the libraries of Windows: one that imports
+# a library of the toolchain, as libstdc++-6.dll, counts as failed. The exit
+# status is the number of failed builds, capped at 125.
 #
 # Environment:
 #   CARGO_CROSS_BIN     cargo-cross binary, default target/release/cargo-cross
@@ -29,6 +31,7 @@ work=${PROJECTS_WORK:-${RUNNER_TEMP:-/tmp}/cargo-cross-projects}
 export CROSS_COMPILER_DIR=${CROSS_COMPILER_DIR:-$work/toolchains}
 toolchain=${RUSTUP_TOOLCHAIN:-stable}
 table=$here/../tests/projects.tsv
+python=$(command -v python3 || command -v python)
 group= only= list=
 
 usage() { sed -n '4s/^# *//p' "$0"; exit 2; }
@@ -83,6 +86,46 @@ artifacts() {
   done
 }
 
+# The DLLs an executable imports, read from its import directory
+pe_imports() {
+  "$python" -I - "$1" <<'PY'
+import struct, sys
+
+data = open(sys.argv[1], 'rb').read()
+u16 = lambda at: struct.unpack_from('<H', data, at)[0]
+u32 = lambda at: struct.unpack_from('<I', data, at)[0]
+pe = u32(0x3c)
+sections = u16(pe + 6)
+optional = pe + 24
+magic = u16(optional)
+# The data directory follows the fixed part of the optional header
+directory = {0x10b: 96, 0x20b: 112}.get(magic)
+if directory is None:
+    sys.exit(0)
+first = optional + u16(pe + 20)
+
+
+def offset(rva):
+    for index in range(sections):
+        header = first + 40 * index
+        size, base, raw_size, raw = struct.unpack_from('<IIII', data, header + 8)
+        if base <= rva < base + max(size, raw_size):
+            return raw + rva - base
+    return None
+
+
+imports = u32(optional + directory + 8)
+position = offset(imports) if imports else None
+while position is not None:
+    name = u32(position + 12)
+    if not name:
+        break
+    start = offset(name)
+    print(data[start:data.index(b'\0', start)].decode())
+    position += 20
+PY
+}
+
 run() { # run <name> <target>
   local name=$1 t=$2 repo ref dir args bins
   IFS=$'\t' read -r _ repo ref dir args bins <<< "$(row "$name")"
@@ -103,7 +146,7 @@ run() { # run <name> <target>
   # The executables of the Windows targets end in .exe
   local exe=
   case "$t" in *windows*) exe=.exe ;; esac
-  local info= b f
+  local info= b f dlls
   if [ "$bins" = - ]; then
     info="library; "
   else
@@ -111,6 +154,15 @@ run() { # run <name> <target>
       f=$rel/$b$exe
       if [ -f "$f" ]; then
         info+="$b $(du -h "$f" | cut -f1); "
+        # A library of the toolchain keeps the executable from starting on a
+        # machine without the toolchain
+        if [ -n "$exe" ] && [ -n "$python" ]; then
+          dlls=$(pe_imports "$f" | grep -E '^lib' | tr '\n' ' ')
+          if [ -n "$dlls" ]; then
+            info+="needs $dlls; "
+            [ $rc -eq 0 ] && rc=4
+          fi
+        fi
       else
         info+="MISSING $b; "
         [ $rc -eq 0 ] && rc=3
