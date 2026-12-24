@@ -14,8 +14,13 @@
 # kept in <work>/log, the results in <work>/results.tsv, and the first error
 # lines of a failed build go to the standard output. An executable of a
 # Windows target has to get by with the libraries of Windows: one that imports
-# a library of the toolchain, as libstdc++-6.dll, counts as failed. The exit
-# status is the number of failed builds, capped at 125.
+# a library of the toolchain, as libstdc++-6.dll, counts as failed.
+#
+# tests/known-failures.tsv names the builds that fail for a reason of their
+# own, in the project or in the host: project, target (* for every one), host
+# (linux, macos, windows or *), and the reason. Such a build is reported as
+# xfail and does not count; one that passes is reported as xpass. The exit
+# status is the number of the other failed builds, capped at 125.
 #
 # Environment:
 #   CARGO_CROSS_BIN     cargo-cross binary, default target/release/cargo-cross
@@ -31,8 +36,16 @@ work=${PROJECTS_WORK:-${RUNNER_TEMP:-/tmp}/cargo-cross-projects}
 export CROSS_COMPILER_DIR=${CROSS_COMPILER_DIR:-$work/toolchains}
 toolchain=${RUSTUP_TOOLCHAIN:-stable}
 table=$here/../tests/projects.tsv
+known=$here/../tests/known-failures.tsv
 python=$(command -v python3 || command -v python)
 group= only= list=
+
+case "$(uname -s)" in
+  Darwin) host_os=macos ;;
+  Linux) host_os=linux ;;
+  MINGW* | MSYS* | CYGWIN*) host_os=windows ;;
+  *) host_os="$(uname -s)" ;;
+esac
 
 usage() { sed -n '4s/^# *//p' "$0"; exit 2; }
 
@@ -65,6 +78,18 @@ selected() {
 }
 
 row() { grep -m1 "^$1"$'\t' "$table"; }
+
+# The reason a build of a project for a target is expected to fail on this
+# host, or nothing. A target with an asterisk in the table matches any run
+# of characters
+expected_failure() { # expected_failure <name> <target>
+  [ -f "$known" ] || return 0
+  awk -F'\t' -v name="$1" -v target="$2" -v os="$host_os" '
+    function pattern(glob, re) { re = glob; gsub(/\./, "\\.", re); gsub(/\*/, ".*", re); return "^" re "$" }
+    $1 ~ /^#/ || $1 == "" { next }
+    $1 == name && (target ~ pattern($2)) && ($3 == os || $3 == "*") { print $4; exit }
+  ' "$known"
+}
 
 # The executables of a release directory for a target: those of the table,
 # or every one found there
@@ -184,10 +209,21 @@ run() { # run <name> <target>
   if [ $rc -eq 0 ] && [ -z "$info" ]; then
     rc=3; info="no executable in ${rel#$work/}; "
   fi
-  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$ref" "$t" "$([ $rc -eq 0 ] && echo ok || echo FAIL)" \
+  local verdict=FAIL reason
+  [ $rc -eq 0 ] && verdict=ok
+  reason=$(expected_failure "$name" "$t")
+  if [ -n "$reason" ]; then
+    verdict=xpass
+    [ $rc -eq 0 ] || verdict=xfail
+    rc=0
+    info+="$reason; "
+  fi
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$ref" "$t" "$verdict" \
     "$((SECONDS - start))" "$info" | tee -a "$work/results.tsv"
-  [ $rc -eq 0 ] || grep -n -m 12 -E 'error(\[E[0-9]+\])?:|panicked|Could not|cannot find|not found|No such file|undefined reference' \
-    "$log" | cut -c1-240 | sed 's/^/   /'
+  case "$verdict" in ok | xpass) ;; *)
+    grep -n -m 12 -E 'error(\[E[0-9]+\])?:|panicked|Could not|cannot find|not found|No such file|undefined reference' \
+      "$log" | cut -c1-240 | sed 's/^/   /' ;;
+  esac
   rm -rf "${CARGO_TARGET_DIR:-$cd/target}"
   [ $rc -eq 0 ] || return 1
 }
