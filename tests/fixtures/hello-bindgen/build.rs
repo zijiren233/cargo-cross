@@ -6,6 +6,10 @@ fn main() {
     println!("cargo:rerun-if-changed=src/greeting.c");
     let bindings = bindgen::Builder::default()
         .header("src/greeting.h")
+        // Every header brings this type in for size_t; bindgen maps a long
+        // double that is not 16 bytes wide to f64, and the layout test of the
+        // type fails to compile on i686
+        .blocklist_type("max_align_t")
         .generate()
         .expect("the bindings of greeting.h");
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
