@@ -173,6 +173,18 @@ impl CrossEnv {
         }
     }
 
+    /// Set the arguments bindgen hands to clang for the target. The arguments
+    /// the user set in the environment follow, where a later argument wins.
+    pub fn set_bindgen_args(&mut self, rust_target: &str, args: impl AsRef<str>) {
+        let key = format!("BINDGEN_EXTRA_CLANG_ARGS_{}", rust_target.replace('-', "_"));
+        let args = args.as_ref();
+        let args = match std::env::var_os(&key).filter(|value| !value.is_empty()) {
+            Some(user) => format!("{args} {}", user.to_string_lossy()),
+            None => args.to_string(),
+        };
+        self.extra_env.insert(key, args);
+    }
+
     /// Build environment variables for a target
     #[must_use]
     pub fn build_env(&self, target: &str, host: &HostPlatform) -> HashMap<String, String> {
@@ -329,8 +341,6 @@ pub fn setup_sysroot_env(
     }
     env.set_sysroot(&sysroot);
 
-    let target_underscores = rust_target.replace('-', "_");
-
     // Build clang args: --sysroot plus any additional GCC internal include dirs.
     // The include directories go in as system directories: clang takes its
     // own stddef.h and stdarg.h ahead of the ones of GCC, which include them
@@ -360,14 +370,7 @@ pub fn setup_sysroot_env(
         clang_args.push(format!("-isystem{}", include.display()));
     }
 
-    let key = format!("BINDGEN_EXTRA_CLANG_ARGS_{target_underscores}");
-    let args = clang_args.join(" ");
-    // The arguments of the user follow: a later argument wins
-    let args = match std::env::var_os(&key).filter(|value| !value.is_empty()) {
-        Some(user) => format!("{args} {}", user.to_string_lossy()),
-        None => args,
-    };
-    env.set_env(key, args);
+    env.set_bindgen_args(rust_target, clang_args.join(" "));
 }
 
 /// Get standard build-std crates configuration

@@ -117,6 +117,8 @@ async fn setup_msvc(
         env.add_cflag(flag.clone());
         env.add_cxxflag(flag.clone());
     }
+    // bindgen has to find the same headers
+    env.set_bindgen_args(rust_target, flags.join(" "));
 
     // The C++ runtime is the one of the CRT
     env.set_env(
