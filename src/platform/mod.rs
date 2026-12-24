@@ -481,13 +481,26 @@ async fn link_tool(tool: &Path, link: &Path, name: &str) -> bool {
         return false;
     }
     let _ = tokio::fs::remove_file(link).await;
-    if tokio::fs::symlink(tool, link).await.is_ok() {
+    if symlink_file(tool, link).await.is_ok() {
         return true;
     }
     if finds_programs_next_to_itself(name) {
         return false;
     }
     tokio::fs::hard_link(tool, link).await.is_ok()
+}
+
+/// A symbolic link to a file. Windows has a call of its own, which needs a
+/// privilege the user may lack; the callers fall back to a hard link there.
+async fn symlink_file(original: &Path, link: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        tokio::fs::symlink(original, link).await
+    }
+    #[cfg(windows)]
+    {
+        tokio::fs::symlink_file(original, link).await
+    }
 }
 
 /// Whether a program of a GCC toolchain finds other programs or data through
@@ -525,7 +538,7 @@ pub async fn link_static_cxx_runtime(compiler_dir: &Path, target_prefix: &str) -
     let link = target_dir.join("libstdc++.a");
     // The link is written anew: a run may follow a toolchain written anew
     let _ = tokio::fs::remove_file(&link).await;
-    let linked = match tokio::fs::symlink(&runtime, &link).await {
+    let linked = match symlink_file(&runtime, &link).await {
         Ok(()) => Ok(()),
         // A symbolic link needs a privilege on Windows that a user may lack
         Err(error) => tokio::fs::hard_link(&runtime, &link).await.or(Err(error)),
