@@ -1,5 +1,5 @@
-//! Windows cross-compilation setup (MinGW-w64 for GNU, clang for LLVM targets,
-//! native for MSVC)
+//! Windows cross-compilation setup (MinGW-w64 for GNU, clang for the LLVM and
+//! MSVC targets, native for MSVC on Windows)
 
 use crate::cli::Args;
 use crate::color;
@@ -10,10 +10,13 @@ use crate::platform::{
     setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner,
 };
 use crate::runner;
+use std::path::Path;
 
 /// Setup Windows cross-compilation environment
 ///
 /// - MSVC targets on Windows host: use native MSVC toolchain (skip setup)
+/// - MSVC targets on other hosts: clang-cl and lld-link from the clang
+///   toolchain of cross-make, with the MSVC CRT and Windows SDK from xwin
 /// - LLVM targets (any host): use the clang toolchain of cross-make
 /// - GNU targets (any host): use MinGW-w64 from cross-make
 pub async fn setup(
@@ -23,7 +26,6 @@ pub async fn setup(
 ) -> Result<CrossEnv> {
     let rust_target = target_config.target;
 
-    // MSVC targets on Windows host use native toolchain
     if target_config.libc == Some(Libc::Msvc) {
         if host.is_windows() {
             color::log_success(&format!(
@@ -32,11 +34,7 @@ pub async fn setup(
             ));
             return Ok(CrossEnv::new());
         }
-        // MSVC cross-compilation from non-Windows is not supported
-        return Err(CrossError::CrossCompilationNotSupported {
-            target_os: "windows-msvc".to_string(),
-            host_os: host.os.to_string(),
-        });
+        return setup_msvc(target_config, args, host).await;
     }
 
     if target_config.libc == Some(Libc::Gnullvm) {
@@ -45,6 +43,126 @@ pub async fn setup(
 
     // GNU targets require MinGW-w64 toolchain
     setup_mingw(target_config, args, host).await
+}
+
+/// Setup an MSVC target on a host that is not Windows: clang-cl, lld-link
+/// and llvm-ar from the clang toolchain of cross-make compile and link
+/// against the MSVC CRT and the Windows SDK, which xwin downloads from
+/// Microsoft into the directory of the cross compilers
+async fn setup_msvc(
+    target_config: &TargetConfig,
+    args: &Args,
+    host: &HostPlatform,
+) -> Result<CrossEnv> {
+    let rust_target = target_config.target;
+
+    // cross-make has the compiler-rt builtins for these two targets only
+    let (triple, arch) = match target_config.arch {
+        Arch::X86_64 => ("x86_64-pc-windows-msvc", "x86_64"),
+        Arch::Aarch64 => ("aarch64-pc-windows-msvc", "aarch64"),
+        arch => {
+            return Err(CrossError::UnsupportedArchitecture {
+                arch: arch.as_str().to_string(),
+                os: "windows-msvc".to_string(),
+            });
+        }
+    };
+
+    let toolchain_dir = super::clang::setup(args, host).await?;
+    super::msvc_sdk::setup(args).await?;
+
+    let mut env = CrossEnv::new();
+    let exe_ext = if host.is_windows() { ".exe" } else { "" };
+    let llvm_bin = toolchain_dir.join("clang").join("bin");
+
+    env.set_cc(
+        llvm_bin
+            .join(format!("clang-cl{exe_ext}"))
+            .display()
+            .to_string(),
+    );
+    env.set_cxx(
+        llvm_bin
+            .join(format!("clang-cl{exe_ext}"))
+            .display()
+            .to_string(),
+    );
+    env.set_ar(
+        llvm_bin
+            .join(format!("llvm-ar{exe_ext}"))
+            .display()
+            .to_string(),
+    );
+    env.set_linker(
+        llvm_bin
+            .join(format!("lld-link{exe_ext}"))
+            .display()
+            .to_string(),
+    );
+    // Let build scripts find llvm-rc and llvm-ml
+    env.add_path(&llvm_bin);
+
+    // The headers of the CRT and of the SDK, and the target
+    let splat = super::msvc_sdk::splat_dir(args);
+    let mut flags = vec![format!("--target={triple}")];
+    for include in [
+        "crt/include",
+        "sdk/include/ucrt",
+        "sdk/include/um",
+        "sdk/include/shared",
+    ] {
+        flags.push(format!("/imsvc{}", quoted(&splat.join(include))));
+    }
+    for flag in &flags {
+        env.add_cflag(flag.clone());
+        env.add_cxxflag(flag.clone());
+    }
+
+    // The C++ runtime is the one of the CRT
+    env.set_env(
+        format!("CXXSTDLIB_{}", rust_target.replace('-', "_")),
+        "msvcprt",
+    );
+
+    // The libraries of the CRT and of the SDK
+    for lib in [
+        format!("crt/lib/{arch}"),
+        format!("sdk/lib/ucrt/{arch}"),
+        format!("sdk/lib/um/{arch}"),
+    ] {
+        let path = splat.join(lib);
+        env.add_rustflag(if path.display().to_string().contains(' ') {
+            format!("-Clink-arg=\"/LIBPATH:{}\"", path.display())
+        } else {
+            format!("-Clink-arg=/LIBPATH:{}", path.display())
+        });
+    }
+
+    // Setup CMake generator (auto-detect on Windows, use specified on any platform)
+    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_generic_cmake_toolchain(&mut env);
+
+    // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)
+    if !host.is_windows() && should_setup_runner(args) {
+        runner::setup_wine_runner(&mut env, rust_target);
+    }
+
+    color::log_success(&format!(
+        "Configured MSVC toolchain for {}",
+        color::yellow(rust_target)
+    ));
+
+    Ok(env)
+}
+
+/// The path as an argument of clang-cl, in quotes when it has a space
+fn quoted(path: &Path) -> String {
+    let path = path.display().to_string();
+    if path.contains(' ') {
+        format!("\"{path}\"")
+    } else {
+        path
+    }
 }
 
 /// Setup the clang toolchain of cross-make for a Windows LLVM target; the

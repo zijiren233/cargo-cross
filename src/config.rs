@@ -428,6 +428,11 @@ pub static TARGETS: std::sync::LazyLock<HashMap<&'static str, TargetConfig>> =
                 .with_libc(Libc::Gnullvm),
             TargetConfig::new("aarch64-pc-windows-gnullvm", Os::Windows, Arch::Aarch64)
                 .with_libc(Libc::Gnullvm),
+            // Windows MSVC targets: native on Windows, clang-cl with the SDK from xwin elsewhere
+            TargetConfig::new("x86_64-pc-windows-msvc", Os::Windows, Arch::X86_64)
+                .with_libc(Libc::Msvc),
+            TargetConfig::new("aarch64-pc-windows-msvc", Os::Windows, Arch::Aarch64)
+                .with_libc(Libc::Msvc),
             // FreeBSD targets
             TargetConfig::new("x86_64-unknown-freebsd", Os::FreeBsd, Arch::X86_64),
             TargetConfig::new("aarch64-unknown-freebsd", Os::FreeBsd, Arch::Aarch64),
@@ -768,6 +773,16 @@ mod tests {
         assert_eq!(Libc::Musl.as_str(), "musl");
         assert_eq!(Libc::Gnu.as_str(), "gnu");
         assert_eq!(Libc::Gnullvm.as_str(), "gnullvm");
+    }
+
+    #[test]
+    fn test_windows_msvc_targets() {
+        for target in ["x86_64-pc-windows-msvc", "aarch64-pc-windows-msvc"] {
+            let config = get_target_config(target).unwrap();
+            assert_eq!(config.os, Os::Windows);
+            assert_eq!(config.libc, Some(Libc::Msvc));
+        }
+        assert!(get_target_config("i686-pc-windows-msvc").is_none());
     }
 
     #[test]

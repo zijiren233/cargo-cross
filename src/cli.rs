@@ -694,6 +694,19 @@ only CLI-provided compiler options (--cc, --cxx, --ar, --linker)."
     )]
     pub no_toolchain_setup: bool,
 
+    /// Accept the license of the Windows SDK and MSVC CRT
+    #[arg(
+        long,
+        env = "ACCEPT_LICENSE",
+        value_parser = clap::builder::BoolishValueParser::new(),
+        help_heading = "Compiler Options",
+        long_help = "\
+Accept the license of the Windows SDK and the MSVC CRT that the msvc targets
+download from Microsoft on a host that is not Windows. Without it, a terminal
+is prompted once, and a run that cannot answer continues with a notice."
+    )]
+    pub accept_license: bool,
+
     // ===== CC Crate Options =====
     /// Disable CC crate default compiler flags
     #[arg(

@@ -34,6 +34,8 @@ shlex = "2"
 toml = "1.1"
 # Path slash conversion for CMake compatibility on Windows
 path-slash = "0.2"
+# MSVC CRT and Windows SDK for the MSVC targets
+xwin = "0.10"
 
 # Platform-specific TLS for reqwest:
 # - macOS/Windows: native-tls (system TLS, fast compile)

@@ -368,8 +368,12 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 - `x86_64-pc-windows-gnu` - Windows x86_64 (MinGW)
 - `x86_64-pc-windows-gnullvm` - Windows x86_64 (LLVM runtime)
 - `aarch64-pc-windows-gnullvm` - Windows ARM64 (LLVM runtime)
+- `x86_64-pc-windows-msvc` - Windows x86_64 (MSVC)
+- `aarch64-pc-windows-msvc` - Windows ARM64 (MSVC)
 
 The `gnullvm` targets use the clang toolchain of cross-make with the LLVM runtime (libc++, libunwind, compiler-rt) and the mingw-w64 CRT. They need no SDK and build from Linux, macOS and Windows hosts, including ARM64 Windows. Rust ranks them tier 2: crates whose build scripts pick a branch by `target_env = "msvc"` take the GNU branch for them. C and C++ dependencies use the LLVM C++ runtime, which `cargo-cross` selects for the cc crate.
+
+The `msvc` targets use the native toolchain on a Windows host. From Linux and macOS hosts, `cargo-cross` takes clang-cl, lld-link and llvm-ar from the clang toolchain of cross-make and downloads the MSVC CRT and the Windows SDK from Microsoft with [xwin](https://github.com/Jake-Shadle/xwin) into the cross-compiler directory. See [MSVC Targets](#msvc-targets) for the license and the limits.
 
 ### FreeBSD
 
@@ -440,6 +444,7 @@ Targets marked **build-std** have no prebuilt standard library in rustup. `cargo
 | `freebsd-version` | FreeBSD version for FreeBSD targets (13, 14, or 15) | `13` |
 | `qemu-version` | QEMU version for user-mode emulation (e.g., v10.2.0) | `v10.2.0` |
 | `cross-make-version` | Cross-compiler make version (e.g., v0.8.2) | `v0.8.2` |
+| `accept-license` | Accept the license of the Windows SDK and MSVC CRT that `msvc` targets download on non-Windows hosts | `false` |
 | `use-default-linker` | Use system default linker | `false` |
 | `init-runner` | Initialize target runner variables for `setup`/`exec` commands | `false` |
 | `cc` | Force set the C compiler | |
@@ -711,6 +716,29 @@ NetBSD support is provided through pre-built cross-compilation toolchains:
       sparc64-unknown-netbsd
     toolchain: nightly   # required by the targets marked build-std
 ```
+
+### MSVC Targets
+
+`x86_64-pc-windows-msvc` and `aarch64-pc-windows-msvc` build with the native toolchain on a Windows host. On Linux and macOS hosts `cargo-cross` takes clang-cl, lld-link and llvm-ar from the clang toolchain of cross-make and downloads the MSVC CRT and the Windows SDK from Microsoft with [xwin](https://github.com/Jake-Shadle/xwin). The download happens once, into `msvc-sdk` under the cross-compiler directory; later builds use what is there, so delete the directory to download again.
+
+The CRT and the SDK come under a Microsoft license. Before the first download `cargo-cross` gets it accepted, in this order:
+
+- `--accept-license`, the `accept-license` input of the action, or the environment variable `ACCEPT_LICENSE=1` (also `XWIN_ACCEPT_LICENSE=1`): no prompt, no notice.
+- A terminal without `CI` set: one prompt, answered with `y`. Any other answer stops the build and names the two ways to accept.
+- Any other run, such as CI: no prompt, and one line in the log names the license and how to accept it explicitly.
+
+```yaml
+- name: Build for Windows ARM64 from Linux
+  uses: zijiren233/cargo-cross@v1
+  with:
+    command: build
+    targets: |
+      x86_64-pc-windows-msvc
+      aarch64-pc-windows-msvc
+    accept-license: true
+```
+
+C and C++ dependencies compile against the headers of the CRT and link its runtime; C++ code uses the C++ standard library of the CRT, so the executable needs the Visual C++ runtime on the target machine like any MSVC build. Limits of this route: CMake-based dependencies are not supported yet, as the toolchain file `cargo-cross` writes does not carry the paths of the SDK; `i686-pc-windows-msvc` and `arm64ec-pc-windows-msvc` stay on the native toolchain, cross-make has no compiler-rt builtins for them.
 
 ### Custom Rustflags
 

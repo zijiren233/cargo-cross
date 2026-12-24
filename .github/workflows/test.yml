@@ -35,6 +35,11 @@ jobs:
           - |
             x86_64-pc-windows-gnullvm
             aarch64-pc-windows-gnullvm
+          # Windows MSVC with clang-cl and the SDK from Microsoft; the run is not
+          # interactive, so the license is accepted with a notice in the log
+          - |
+            x86_64-pc-windows-msvc
+            aarch64-pc-windows-msvc
           # FreeBSD
           - |
             x86_64-unknown-freebsd
@@ -197,7 +202,7 @@ jobs:
             fi
           done <<< "${{ matrix.target }}"
 
-  # Crates with a C and a C++ dependency on the toolchains that bring their own runtime
+  # Crates with a C and a C++ dependency on the toolchains that bring their own runtime or SDK
   test-toolchain-crates:
     name: Test toolchain crates on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -218,6 +223,9 @@ jobs:
           target: |
             x86_64-pc-windows-gnullvm
             aarch64-pc-windows-gnullvm
+            x86_64-pc-windows-msvc
+            aarch64-pc-windows-msvc
+          accept-license: true
           skip-cache: true
 
       - name: Build the crate with a C dependency
@@ -229,6 +237,9 @@ jobs:
           target: |
             x86_64-pc-windows-gnullvm
             aarch64-pc-windows-gnullvm
+            x86_64-pc-windows-msvc
+            aarch64-pc-windows-msvc
+          accept-license: true
           skip-cache: true
 
       - name: Build the crate with a C++ dependency
@@ -240,6 +251,9 @@ jobs:
           target: |
             x86_64-pc-windows-gnullvm
             aarch64-pc-windows-gnullvm
+            x86_64-pc-windows-msvc
+            aarch64-pc-windows-msvc
+          accept-license: true
           skip-cache: true
 
   # Test SDK versions on Linux x86_64

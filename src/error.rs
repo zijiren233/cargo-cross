@@ -80,6 +80,9 @@ pub enum CrossError {
     #[error("Cross-compilation to {target_os} is not supported from {host_os}")]
     CrossCompilationNotSupported { target_os: String, host_os: String },
 
+    #[error("The license of the Windows SDK and MSVC CRT at {url} was not accepted\nPass --accept-license or set ACCEPT_LICENSE=1 to accept it")]
+    LicenseNotAccepted { url: String },
+
     #[error("Unsupported architecture '{arch}' for {os}")]
     UnsupportedArchitecture { arch: String, os: String },
 

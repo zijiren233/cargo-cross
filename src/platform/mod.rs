@@ -6,6 +6,7 @@ pub mod darwin;
 pub mod freebsd;
 pub mod ios;
 pub mod linux;
+pub mod msvc_sdk;
 pub mod netbsd;
 pub mod windows;
 
