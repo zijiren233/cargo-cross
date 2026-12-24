@@ -95,11 +95,11 @@ pub async fn setup(
         env.add_library_search(dir);
     }
     // The library directory of GCC for rustc. The sysroot stays off the search
-    // path of rustc: its static libraries are not position independent, and
-    // rustc puts a library that a crate links without naming its kind into
-    // the rlib of the crate when it finds the static one, whereupon the linker
-    // of a PIE executable rejects it. The driver of gcc finds the libraries of
-    // the sysroot by itself and picks the shared ones
+    // path of rustc: a library that a build script links as static is taken
+    // from the sysroot when the system has one of the same name, as libz-sys
+    // gets the libz.a of FreeBSD, which is not position independent. The
+    // driver of gcc finds the libraries of the sysroot by itself and picks
+    // the shared ones
     add_gcc_lib_dir(&mut env, &compiler_dir, &bin_prefix);
     link_static_libgcc(&mut env);
     compile_position_independent_code(&mut env);
