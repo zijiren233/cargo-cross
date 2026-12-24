@@ -744,7 +744,7 @@ The CRT and the SDK come under a Microsoft license. Before the first download `c
     accept-license: true
 ```
 
-C and C++ dependencies compile against the headers of the CRT and link its runtime; C++ code uses the C++ standard library of the CRT, so the executable needs the Visual C++ runtime on the target machine like any MSVC build. Limits of this route: CMake-based dependencies are not supported yet, as the toolchain file `cargo-cross` writes does not carry the paths of the SDK; `i686-pc-windows-msvc` and `arm64ec-pc-windows-msvc` stay on the native toolchain, cross-make has no compiler-rt builtins for them.
+C and C++ dependencies compile against the headers of the CRT and link its runtime; C++ code uses the C++ standard library of the CRT, so the executable needs the Visual C++ runtime on the target machine like any MSVC build. CMake-based dependencies build with the Ninja generator, so Ninja has to be on the `PATH` unless `--cmake-generator` names another generator. The SDK holds the libraries of the release configuration alone, so CMake gives its C and C++ code the release runtime library in every profile, which is the one rustc links. Limits of this route: `i686-pc-windows-msvc` and `arm64ec-pc-windows-msvc` stay on the native toolchain, cross-make has no compiler-rt builtins for them.
 
 ### Custom Rustflags
 

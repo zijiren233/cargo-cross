@@ -11,6 +11,7 @@ pub mod netbsd;
 pub mod windows;
 
 use crate::cli::Args;
+use crate::color;
 use crate::config::{Arch, HostPlatform, Libc, Os, TargetConfig};
 use crate::env::{CMakeToolchain, CrossEnv};
 use crate::error::{CrossError, Result};
@@ -148,10 +149,13 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
         .cxx
         .as_deref()
         .map(|tool| resolve_tool_path(tool, &cross_env.path));
-    let ar = cross_env
-        .ar
-        .as_deref()
-        .map(|tool| resolve_tool_path(tool, &cross_env.path));
+    let ar = match cross_env.cmake_ar.as_deref() {
+        Some(path) => Some(path.to_path_buf()),
+        None => cross_env
+            .ar
+            .as_deref()
+            .map(|tool| resolve_tool_path(tool, &cross_env.path)),
+    };
     let ranlib = cross_env
         .ranlib
         .as_deref()
@@ -187,6 +191,37 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
 
     if let Some(sdkroot) = cross_env.sdkroot.as_deref() {
         push_cmake_set_path(&mut lines, "CMAKE_OSX_SYSROOT", sdkroot);
+    }
+
+    if let Some(configuration) = cross_env.cmake_try_compile_configuration.as_deref() {
+        push_cmake_set(&mut lines, "CMAKE_TRY_COMPILE_CONFIGURATION", configuration);
+    }
+
+    if let Some(library) = cross_env.cmake_msvc_runtime_library.as_deref() {
+        push_cmake_set(&mut lines, "CMAKE_MSVC_RUNTIME_LIBRARY", library);
+    }
+
+    if !cross_env.cmake_cxx_flags.is_empty() {
+        lines.push(format!(
+            "set(CMAKE_CXX_FLAGS \"${{CMAKE_CXX_FLAGS}} {}\")",
+            escape_cmake_value(&cross_env.cmake_cxx_flags.join(" "))
+        ));
+    }
+
+    // The flags of the linkers join the flags there already: the tests of the
+    // compiler link a program before any target of the project does
+    if !cross_env.cmake_link_flags.is_empty() {
+        push_cmake_set(
+            &mut lines,
+            "_cargo_cross_link_flags",
+            &cross_env.cmake_link_flags.join(" "),
+        );
+        for kind in ["EXE", "SHARED", "MODULE"] {
+            lines.push(format!(
+                "set(CMAKE_{kind}_LINKER_FLAGS \"${{CMAKE_{kind}_LINKER_FLAGS}} ${{_cargo_cross_link_flags}}\")"
+            ));
+        }
+        lines.push("unset(_cargo_cross_link_flags)".to_string());
     }
 
     let mut content = lines.join("\n");
@@ -383,12 +418,21 @@ pub fn get_linux_folder_name(
     format!("{arch_str}-linux-{folder_suffix}-cross")
 }
 
-/// Setup `CMake` generator for cross-compilation
+/// Name the generator of `CMake` where its default does not do
 ///
-/// If `cmake_generator` is specified, uses it directly.
-/// On Windows, auto-detects if not specified (VS ignores CC/CXX).
-/// On other platforms, only sets if explicitly specified.
-pub fn setup_cmake(env: &mut CrossEnv, cmake_generator: Option<&str>, is_windows: bool) {
+/// The generator of the option is used on every platform. Without one, `CMake`
+/// keeps its default, except where a generator has to be named:
+///
+/// - a target of the MSVC ABI gets Ninja: the cmake crate hands the platform
+///   of Visual Studio to every other generator, and those reject it
+/// - on Windows, where the default is Visual Studio, which ignores `CC` and
+///   `CXX`, it is Ninja, else the makefiles of MinGW, else those of Unix
+pub fn setup_cmake(
+    env: &mut CrossEnv,
+    cmake_generator: Option<&str>,
+    host_is_windows: bool,
+    target_is_msvc: bool,
+) {
     // User specified generator - use it on any platform
     if let Some(g) = cmake_generator {
         env.extra_env
@@ -396,12 +440,23 @@ pub fn setup_cmake(env: &mut CrossEnv, cmake_generator: Option<&str>, is_windows
         return;
     }
 
-    // On non-Windows, don't override CMake's default
-    if !is_windows {
+    if target_is_msvc {
+        if which::which("ninja").is_err() {
+            color::log_warning(
+                "Ninja is not on the PATH: the CMake builds of a target of the MSVC ABI need it",
+            );
+        }
+        env.extra_env
+            .insert("CMAKE_GENERATOR".to_string(), "Ninja".to_string());
         return;
     }
 
-    // Auto-detect on Windows: Ninja > MinGW Makefiles > Unix Makefiles
+    // Where the default of CMake takes the compiler, keep it
+    if !host_is_windows {
+        return;
+    }
+
+    // Ninja, else the makefiles of the host
     let generator = if which::which("ninja").is_ok() {
         "Ninja"
     } else if which::which("mingw32-make").is_ok() {
@@ -548,6 +603,38 @@ pub async fn link_static_cxx_runtime(compiler_dir: &Path, target_prefix: &str) -
         return None;
     }
     Some(target_dir)
+}
+
+/// Link `llvm-ar` under the name `llvm-lib`: by its name it takes the command
+/// line of lib, which is the one CMake gives the archiver of a target of the
+/// MSVC ABI. Returns the path of the link.
+pub async fn link_lib_archiver(
+    toolchain_dir: &Path,
+    llvm_bin: &Path,
+    exe_ext: &str,
+) -> Option<PathBuf> {
+    let archiver = llvm_bin.join(format!("llvm-ar{exe_ext}"));
+    if !archiver.is_file() {
+        return None;
+    }
+    let link_dir = resolve_path_from_current_dir(toolchain_dir)
+        .ok()?
+        .join("cmake-bin");
+    tokio::fs::create_dir_all(&link_dir).await.ok()?;
+    let link = link_dir.join(format!("llvm-lib{exe_ext}"));
+    if link.exists() {
+        return Some(link);
+    }
+    let linked = match symlink_file(&archiver, &link).await {
+        Ok(()) => Ok(()),
+        // A symbolic link needs a privilege on Windows that a user may lack
+        Err(error) => tokio::fs::hard_link(&archiver, &link).await.or(Err(error)),
+    };
+    // A run at the same time may have written the link in between
+    if linked.is_err() && !link.exists() {
+        return None;
+    }
+    Some(link)
 }
 
 /// Setup library path for Darwin/iOS linker binaries
@@ -728,6 +815,49 @@ mod tests {
         // Paths with . and .. should be preserved
         let path = Path::new("../project/./src");
         assert_eq!(to_cmake_path(path), "../project/./src");
+    }
+
+    #[test]
+    fn test_the_generator_of_cmake_is_named_where_one_is_needed() {
+        // The default of CMake takes the compiler: nothing is named
+        let mut env = CrossEnv::new();
+        setup_cmake(&mut env, None, false, false);
+        assert!(!env.extra_env.contains_key("CMAKE_GENERATOR"));
+
+        // A target of the MSVC ABI gets Ninja on every host: the cmake crate
+        // hands the platform of Visual Studio to every other generator
+        for host_is_windows in [false, true] {
+            let mut env = CrossEnv::new();
+            setup_cmake(&mut env, None, host_is_windows, true);
+            assert_eq!(
+                env.extra_env.get("CMAKE_GENERATOR").map(String::as_str),
+                Some("Ninja")
+            );
+        }
+
+        // On Windows, where Visual Studio is the default: Ninja, else the
+        // makefiles of the host
+        let mut env = CrossEnv::new();
+        setup_cmake(&mut env, None, true, false);
+        let expected = if which::which("ninja").is_ok() {
+            "Ninja"
+        } else if which::which("mingw32-make").is_ok() {
+            "MinGW Makefiles"
+        } else {
+            "Unix Makefiles"
+        };
+        assert_eq!(
+            env.extra_env.get("CMAKE_GENERATOR").map(String::as_str),
+            Some(expected)
+        );
+
+        // The generator of the option is used on every platform
+        let mut env = CrossEnv::new();
+        setup_cmake(&mut env, Some("NMake Makefiles"), false, true);
+        assert_eq!(
+            env.extra_env.get("CMAKE_GENERATOR").map(String::as_str),
+            Some("NMake Makefiles")
+        );
     }
 
     // Note: Windows-specific path tests (C:\, UNC paths) would only work correctly
@@ -1006,6 +1136,30 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(std::fs::read_to_string(&link).unwrap(), "new");
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn test_the_archiver_of_cmake_is_llvm_ar_under_the_name_of_llvm_lib() {
+        let dir =
+            std::env::temp_dir().join(format!("cargo-cross-lib-archiver-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let llvm_bin = dir.join("clang").join("bin");
+        // A toolchain without llvm-ar gets no link
+        assert!(link_lib_archiver(&dir, &llvm_bin, "").await.is_none());
+
+        std::fs::create_dir_all(&llvm_bin).unwrap();
+        std::fs::write(llvm_bin.join("llvm-ar"), "archiver").unwrap();
+        let link = link_lib_archiver(&dir, &llvm_bin, "").await.unwrap();
+        assert_eq!(link, dir.join("cmake-bin").join("llvm-lib"));
+        assert_eq!(std::fs::read_to_string(&link).unwrap(), "archiver");
+        // A second run keeps the link
+        assert_eq!(link_lib_archiver(&dir, &llvm_bin, "").await, Some(link));
+
+        std::fs::write(llvm_bin.join("llvm-ar.exe"), "archiver").unwrap();
+        let link = link_lib_archiver(&dir, &llvm_bin, ".exe").await.unwrap();
+        assert_eq!(link, dir.join("cmake-bin").join("llvm-lib.exe"));
 
         let _ = std::fs::remove_dir_all(&dir);
     }

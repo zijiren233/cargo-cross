@@ -133,7 +133,12 @@ include("{}")
     env.set_custom_cmake_toolchain(&wrapper_toolchain_file);
 
     // Setup CMake generator (auto-detect on Windows, use specified on any platform)
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        false,
+    );
 
     // Set LIBCLANG_PATH for bindgen
     let ndk_llvm_base = clang_base_dir.parent().unwrap_or(&clang_base_dir);

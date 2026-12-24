@@ -24,6 +24,9 @@ pub struct CrossEnv {
     pub cxx: Option<String>,
     /// Target archiver
     pub ar: Option<String>,
+    /// The archiver of CMake when it is not the one of the cc crate: a target
+    /// of the MSVC ABI gets the command line of lib
+    pub cmake_ar: Option<PathBuf>,
     /// Target ranlib, which the cmake crate, openssl-src and other build
     /// systems look up under this name, and which would be the one of the
     /// host otherwise
@@ -52,6 +55,18 @@ pub struct CrossEnv {
     pub build_std: Option<String>,
     /// CMake toolchain strategy for CMake-based builds
     pub cmake_toolchain: Option<CMakeToolchain>,
+    /// Flags for the linkers of CMake: where the libraries of the target are,
+    /// which the compiler of a toolchain without a sysroot does not know
+    pub cmake_link_flags: Vec<String>,
+    /// The configuration the tests of the compiler of CMake build in; the SDK
+    /// of a target of the MSVC ABI has the libraries of the release one alone
+    pub cmake_try_compile_configuration: Option<String>,
+    /// The runtime library of CMake for a target of the MSVC ABI, the one
+    /// rustc links
+    pub cmake_msvc_runtime_library: Option<String>,
+    /// Flags of the C++ compiler of CMake that the ones of the cc crate do
+    /// not reach
+    pub cmake_cxx_flags: Vec<String>,
     /// Additional target-specific environment variables
     pub extra_env: HashMap<String, String>,
 }
@@ -75,6 +90,11 @@ impl CrossEnv {
     /// Set archiver
     pub fn set_ar(&mut self, ar: impl Into<String>) {
         self.ar = Some(ar.into());
+    }
+
+    /// Set the archiver of CMake
+    pub fn set_cmake_ar(&mut self, ar: impl Into<PathBuf>) {
+        self.cmake_ar = Some(ar.into());
     }
 
     /// Set ranlib
@@ -142,6 +162,26 @@ impl CrossEnv {
     pub fn add_link_arg(&mut self, arg: impl Display) {
         self.rustflags.push("-C".to_string());
         self.rustflags.push(format!("link-arg={arg}"));
+    }
+
+    /// Add a flag for the linkers of CMake
+    pub fn add_cmake_link_flag(&mut self, flag: impl Into<String>) {
+        self.cmake_link_flags.push(flag.into());
+    }
+
+    /// Set the configuration the tests of the compiler of CMake build in
+    pub fn set_cmake_try_compile_configuration(&mut self, configuration: impl Into<String>) {
+        self.cmake_try_compile_configuration = Some(configuration.into());
+    }
+
+    /// Set the runtime library of CMake for a target of the MSVC ABI
+    pub fn set_cmake_msvc_runtime_library(&mut self, library: impl Into<String>) {
+        self.cmake_msvc_runtime_library = Some(library.into());
+    }
+
+    /// Add a flag for the C++ compiler of CMake
+    pub fn add_cmake_cxx_flag(&mut self, flag: impl Into<String>) {
+        self.cmake_cxx_flags.push(flag.into());
     }
 
     /// Set build-std crates

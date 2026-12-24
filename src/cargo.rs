@@ -144,6 +144,16 @@ fn maybe_add_cmake_toolchain_env(
     let mut cmake_env = cross_env.clone();
     cmake_env.cmake_toolchain = effective_toolchain;
 
+    // The C code of a target of the MSVC ABI takes the runtime library rustc
+    // links: the one inside the binary when the rustflags ask for it
+    if cmake_env.cmake_msvc_runtime_library.is_some() {
+        let passed = target_is_passed(args, skip_target_arg);
+        let rustflags = resolve_rustflags(target, args, cross_env, host, passed)?;
+        if rustflags.crt_static() {
+            cmake_env.cmake_msvc_runtime_library = Some("MultiThreaded".to_string());
+        }
+    }
+
     if let Some(toolchain_path) = prepare_cmake_toolchain_file(args, target_config, &cmake_env)? {
         env.insert(
             cmake_toolchain_env_key(target),
@@ -899,6 +909,44 @@ mod tests {
         assert!(!rendered.contains("CMAKE_FIND_ROOT_PATH"));
         assert!(!rendered.contains("CMAKE_FIND_ROOT_PATH_MODE_PROGRAM"));
         assert!(!rendered.contains("CMAKE_TRY_COMPILE_TARGET_TYPE"));
+    }
+
+    #[test]
+    fn test_render_cmake_toolchain_file_hands_the_link_flags_to_every_linker() {
+        let mut env = CrossEnv::new();
+        env.set_cc("/toolchains/clang/bin/clang-cl");
+        env.set_ar("/toolchains/clang/bin/llvm-ar");
+        env.set_cmake_ar(PathBuf::from("/toolchains/clang/cmake-bin/llvm-lib"));
+        env.add_cmake_link_flag("/libpath:\"/sdk/crt/lib/x86_64\"".to_string());
+        env.add_cmake_link_flag("/libpath:\"/sdk/sdk/lib/um/x86_64\"".to_string());
+        env.set_cmake_try_compile_configuration("Release");
+        env.set_cmake_msvc_runtime_library("MultiThreadedDLL");
+        env.add_cmake_cxx_flag("/EHsc");
+
+        let target_config = get_target_config("x86_64-pc-windows-msvc").unwrap();
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        assert!(rendered.contains("set(CMAKE_AR \"/toolchains/clang/cmake-bin/llvm-lib\")"));
+        assert!(!rendered.contains("llvm-ar"));
+        assert!(rendered.contains("set(CMAKE_MSVC_RUNTIME_LIBRARY \"MultiThreadedDLL\")"));
+        assert!(rendered.contains("set(CMAKE_CXX_FLAGS \"${CMAKE_CXX_FLAGS} /EHsc\")"));
+        for kind in ["EXE", "SHARED", "MODULE"] {
+            assert!(rendered.contains(&format!(
+                "set(CMAKE_{kind}_LINKER_FLAGS \"${{CMAKE_{kind}_LINKER_FLAGS}} ${{_cargo_cross_link_flags}}\")"
+            )));
+        }
+        assert!(rendered.contains(
+            "set(_cargo_cross_link_flags \"/libpath:\\\"/sdk/crt/lib/x86_64\\\" /libpath:\\\"/sdk/sdk/lib/um/x86_64\\\"\")"
+        ));
+        assert!(rendered.contains("unset(_cargo_cross_link_flags)"));
+        assert!(rendered.contains("set(CMAKE_TRY_COMPILE_CONFIGURATION \"Release\")"));
+
+        // A toolchain whose compiler knows its libraries gets no such flags
+        let rendered = render_cmake_toolchain_file(target_config, &CrossEnv::new());
+        assert!(!rendered.contains("_cargo_cross_link_flags"));
+        assert!(!rendered.contains("CMAKE_TRY_COMPILE_CONFIGURATION"));
+        assert!(!rendered.contains("CMAKE_MSVC_RUNTIME_LIBRARY"));
+        assert!(!rendered.contains("CMAKE_CXX_FLAGS"));
     }
 
     #[test]

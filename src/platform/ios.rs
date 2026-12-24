@@ -80,7 +80,12 @@ async fn setup_native(
     env.set_default_env("IPHONEOS_DEPLOYMENT_TARGET", "12.0");
 
     // Setup CMake generator if specified
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        false,
+    );
     setup_generic_cmake_toolchain(&mut env);
 
     color::log_success(&format!(
@@ -207,7 +212,12 @@ async fn setup_ioscross(
     env.set_default_env("IPHONEOS_DEPLOYMENT_TARGET", "12.0");
 
     // Setup CMake generator if specified
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        false,
+    );
     setup_generic_cmake_toolchain(&mut env);
 
     color::log_success(&format!(

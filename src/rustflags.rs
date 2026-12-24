@@ -206,6 +206,44 @@ impl Rustflags {
             env.insert("CARGO_ENCODED_RUSTFLAGS".to_string(), flags.join("\x1f"));
         }
     }
+
+    /// Whether the flags put the runtime library into the binary, read the way
+    /// the cc crate reads them: the last word on `crt-static` wins
+    #[must_use]
+    pub fn crt_static(&self) -> bool {
+        let flags = match self {
+            Self::None => return false,
+            Self::Encoded(flags) | Self::Target(flags) => flags,
+        };
+        let mut inside = false;
+        let mut flags = flags.iter();
+        while let Some(flag) = flags.next() {
+            // `-C target-feature=...` is two flags, or one without the space
+            let features = if flag == "-C" {
+                flags
+                    .next()
+                    .and_then(|next| next.strip_prefix("target-feature="))
+            } else {
+                flag.strip_prefix("target-feature=")
+                    .or_else(|| flag.strip_prefix("-Ctarget-feature="))
+            };
+            match features {
+                Some(features) => {
+                    for feature in features.split(',') {
+                        inside = match feature {
+                            "+crt-static" => true,
+                            "-crt-static" => false,
+                            _ => inside,
+                        };
+                    }
+                }
+                None if flag == "+crt-static" => inside = true,
+                None if flag == "-crt-static" => inside = false,
+                None => {}
+            }
+        }
+        inside
+    }
 }
 
 #[cfg(test)]
@@ -436,6 +474,29 @@ rustflags = [\"--cfg\", \"musl\"]
     }
 
     #[test]
+    fn test_the_runtime_library_inside_the_binary_is_the_last_word_on_it() {
+        for (flags, expected) in [
+            (vec![], false),
+            (vec!["-C", "target-feature=+crt-static"], true),
+            (vec!["-Ctarget-feature=+crt-static,+sse2"], true),
+            (vec!["+crt-static"], true),
+            (
+                vec!["+crt-static", "-C", "target-feature=-crt-static"],
+                false,
+            ),
+            (
+                vec!["-C", "target-feature=+crt-static", "-crt-static"],
+                false,
+            ),
+            (vec!["-C", "panic=abort"], false),
+        ] {
+            let flags: Vec<String> = flags.into_iter().map(String::from).collect();
+            assert_eq!(Rustflags::Target(flags).crt_static(), expected);
+            assert!(!Rustflags::None.crt_static());
+        }
+    }
+
+    #[test]
     fn test_the_options_add_flags() {
         let mut args = args();
         args.crt_static = Some(true);
@@ -523,6 +584,7 @@ rustflags = [
         assert_eq!(entry, expected);
         // The variable gives way to the entry
         assert!(!env.contains_key(&target_var(TARGET, "RUSTFLAGS")));
+        assert!(!flags.crt_static());
 
         // A command without --config gets them as the flags of the whole build
         let mut env = HashMap::new();

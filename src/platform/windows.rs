@@ -7,8 +7,8 @@ use crate::config::{Arch, HostPlatform, Libc, TargetConfig};
 use crate::env::{set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
 use crate::platform::{
-    link_static_cxx_runtime, link_target_tools, setup_cmake, setup_cross_compile_prefix,
-    setup_generic_cmake_toolchain, should_setup_runner,
+    link_lib_archiver, link_static_cxx_runtime, link_target_tools, setup_cmake,
+    setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner, to_cmake_path,
 };
 use crate::runner;
 use std::path::Path;
@@ -94,6 +94,11 @@ async fn setup_msvc(
             .display()
             .to_string(),
     );
+    // CMake archives with the command line of lib, which llvm-ar takes under
+    // the name of llvm-lib
+    if let Some(lib) = link_lib_archiver(&toolchain_dir, &llvm_bin, exe_ext).await {
+        env.set_cmake_ar(lib);
+    }
     env.set_ranlib(
         llvm_bin
             .join(format!("llvm-ranlib{exe_ext}"))
@@ -134,10 +139,26 @@ async fn setup_msvc(
     ] {
         let path = splat.join(lib);
         env.add_link_arg(format!("/LIBPATH:{}", path.display()));
+        // CMake links with the paths of the toolchain file alone
+        env.add_cmake_link_flag(format!("/libpath:\"{}\"", to_cmake_path(&path)));
     }
+    // The SDK has the libraries of the release configuration alone, and CMake
+    // tests its compiler in the debug one by default
+    env.set_cmake_try_compile_configuration("Release");
+    // rustc links the runtime library of a release in every profile, and the
+    // C code takes the same one
+    env.set_cmake_msvc_runtime_library("MultiThreadedDLL");
+    // clang-cl compiles C++ without exceptions unless told otherwise
+    env.add_cmake_cxx_flag("/EHsc");
 
-    // Setup CMake generator (auto-detect on Windows, use specified on any platform)
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    // The cmake crate hands the platform of Visual Studio to every generator
+    // but Ninja, and looks for an installation of it unless one is named
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        true,
+    );
     setup_generic_cmake_toolchain(&mut env);
 
     // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)
@@ -238,7 +259,12 @@ async fn setup_gnullvm(
     setup_cross_compile_prefix(&mut env, &bin_prefix);
 
     // Setup CMake generator (auto-detect on Windows, use specified on any platform)
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        false,
+    );
     setup_generic_cmake_toolchain(&mut env);
 
     // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)
@@ -322,7 +348,12 @@ async fn setup_mingw(
     setup_cross_compile_prefix(&mut env, &bin_prefix);
 
     // Setup CMake generator (auto-detect on Windows, use specified on any platform)
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        false,
+    );
     setup_generic_cmake_toolchain(&mut env);
 
     // Setup Wine runner for cross-compiled Windows binaries (only on non-Windows hosts)

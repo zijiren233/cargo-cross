@@ -340,6 +340,20 @@ jobs:
           accept-license: ${{ matrix.license || false }}
           skip-cache: true
 
+      # The debug profile: CMake would give its C code the debug runtime of
+      # the MSVC ABI, which the SDK does not have and rustc does not use
+      - name: Build the crate with a CMake dependency in the debug profile
+        if: matrix.name == 'msvc'
+        uses: ./
+        with:
+          command: build
+          profile: debug
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cmake
+          target: ${{ matrix.targets }}
+          accept-license: true
+          skip-cache: true
+
       - name: Build the crate with bindings generated at build time
         uses: ./
         with:

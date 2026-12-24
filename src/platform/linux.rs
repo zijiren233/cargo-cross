@@ -71,7 +71,12 @@ pub async fn setup(
     setup_cross_compile_prefix(&mut env, &bin_prefix);
 
     // Setup CMake generator (auto-detect on Windows, use specified on any platform)
-    setup_cmake(&mut env, args.cmake_generator.as_deref(), host.is_windows());
+    setup_cmake(
+        &mut env,
+        args.cmake_generator.as_deref(),
+        host.is_windows(),
+        false,
+    );
     setup_generic_cmake_toolchain(&mut env);
 
     // Setup runner only if the command needs to execute binaries
