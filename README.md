@@ -982,7 +982,7 @@ For iOS targets, use `iphone-sdk-version` parameter to select the SDK version. O
 | 26.1 | iOS 26.1 SDK |
 | 26.2 | iOS 26.2 SDK |
 | 26.4 | iOS 26.4 SDK |
-| 26.5 | iOS 26.5 SDK |
+| 26.5 | iOS 26.5 SDK (default) |
 | 27.0 | iOS 27.0 SDK |
 | 27.1 | iOS 27.1 SDK |
 | 27.2 | iOS 27.2 SDK |
