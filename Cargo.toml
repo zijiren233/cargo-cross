@@ -54,9 +54,6 @@ reqwest = { version = "0.13", default-features = false, features = [
     "system-proxy",
 ] }
 
-[target.'cfg(unix)'.dependencies]
-nix = { version = "0.31", features = ["process", "signal"] }
-
 [dev-dependencies]
 tokio-test = "0.4"
 

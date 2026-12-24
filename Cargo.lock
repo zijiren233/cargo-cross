@@ -216,7 +216,6 @@ dependencies = [
  "futures-util",
  "globset",
  "indicatif",
- "nix 0.31.4",
  "path-slash",
  "regex-lite",
  "reqwest",
@@ -1206,18 +1205,6 @@ dependencies = [
  "security-framework",
  "security-framework-sys",
  "tempfile",
-]
-
-[[package]]
-name = "nix"
-version = "0.31.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2bc81ce8148d3b4f3274da811f11cdd824ae661ee4ef732cdb229825cf5be7f7"
-dependencies = [
- "bitflags",
- "cfg-if",
- "cfg_aliases",
- "libc",
 ]
 
 [[package]]
@@ -2919,7 +2906,7 @@ dependencies = [
  "indexmap",
  "libc",
  "memchr",
- "nix 0.32.0",
+ "nix",
  "typed-path 0.13.0",
  "windows-sys 0.101.0",
  "zeroize",
