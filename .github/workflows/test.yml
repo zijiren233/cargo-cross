@@ -202,11 +202,20 @@ jobs:
           # Darwin with specific SDK version
           - target: aarch64-apple-darwin
             macos-sdk-version: "15.0"
+          # Darwin with the newest SDK and with one that only the earlier osxcross release has
+          - target: aarch64-apple-darwin
+            macos-sdk-version: "27.2"
+          - target: x86_64-apple-darwin
+            macos-sdk-version: "14.2"
           # iOS with default SDK
           - target: aarch64-apple-ios
           # iOS with specific SDK version
           - target: aarch64-apple-ios
             iphone-sdk-version: "18.0"
+          - target: aarch64-apple-ios
+            iphone-sdk-version: "27.2"
+          - target: x86_64-apple-ios
+            iphone-sdk-version: "17.5"
 
     steps:
       - name: Checkout repository

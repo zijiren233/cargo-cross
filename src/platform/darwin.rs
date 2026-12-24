@@ -75,6 +75,24 @@ async fn setup_native(
     Ok(env)
 }
 
+/// Release of osxcross that holds the packages of the current SDK versions
+const OSXCROSS_VERSION: &str = "v0.2.9";
+
+/// Release before it, the last one with the SDK versions below
+const EARLIER_OSXCROSS_VERSION: &str = "v0.2.8";
+
+/// macOS SDK versions that only the earlier release has
+const MACOS_SDKS_OF_EARLIER_RELEASE: &[&str] = &["14", "14.0", "14.2", "14.4", "14.5", "15", "26"];
+
+/// The release of osxcross that holds the package of an SDK version
+fn osxcross_version(macos_sdk_version: &str) -> &'static str {
+    if MACOS_SDKS_OF_EARLIER_RELEASE.contains(&macos_sdk_version) {
+        EARLIER_OSXCROSS_VERSION
+    } else {
+        OSXCROSS_VERSION
+    }
+}
+
 /// Setup osxcross for cross-compilation from Linux
 async fn setup_osxcross(
     arch: Arch,
@@ -94,7 +112,7 @@ async fn setup_osxcross(
         }
     };
 
-    let osxcross_version = "v0.2.8";
+    let osxcross_version = osxcross_version(&args.macos_sdk_version);
     let macos_sdk_suffix = args.macos_sdk_version.replace('.', "-");
     let osxcross_dir = args.cross_compiler_dir.join(format!(
         "osxcross-{macos_sdk_suffix}-{host_arch_name}-{osxcross_version}"
@@ -202,4 +220,28 @@ async fn setup_osxcross(
     ));
 
     Ok(env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::SUPPORTED_MACOS_SDK_VERSIONS;
+
+    #[test]
+    fn test_osxcross_release_of_each_sdk_version() {
+        for sdk in MACOS_SDKS_OF_EARLIER_RELEASE {
+            assert_eq!(osxcross_version(sdk), EARLIER_OSXCROSS_VERSION);
+            assert!(SUPPORTED_MACOS_SDK_VERSIONS.contains(sdk));
+        }
+        let current: Vec<_> = SUPPORTED_MACOS_SDK_VERSIONS
+            .iter()
+            .filter(|sdk| !MACOS_SDKS_OF_EARLIER_RELEASE.contains(sdk))
+            .collect();
+        assert!(current.contains(&&"26.5"));
+        assert!(current.contains(&&"27.0"));
+        assert!(current.contains(&&"27.2"));
+        for sdk in current {
+            assert_eq!(osxcross_version(sdk), OSXCROSS_VERSION);
+        }
+    }
 }

@@ -12,19 +12,22 @@ pub const SUPPORTED_GLIBC_VERSIONS: &[&str] = &[
 /// Default glibc version (empty means no version suffix)
 pub const DEFAULT_GLIBC_VERSION: &str = "";
 
-/// Supported iPhone SDK versions (for Linux cross-compilation)
+/// Supported iPhone SDK versions (for Linux cross-compilation); the 17.x
+/// ones are only in the cctools-port release before v0.1.11
 pub const SUPPORTED_IPHONE_SDK_VERSIONS: &[&str] = &[
     "17.0", "17.2", "17.4", "17.5", "18.0", "18.1", "18.2", "18.4", "18.5", "26.0", "26.1", "26.2",
-    "26.4", "26.5",
+    "26.4", "26.5", "27.0", "27.1", "27.2",
 ];
 
 /// Default iPhone SDK version
 pub const DEFAULT_IPHONE_SDK_VERSION: &str = "26.5";
 
-/// Supported macOS SDK versions (for Linux cross-compilation)
+/// Supported macOS SDK versions (for Linux cross-compilation); the 14.x
+/// ones and the aliases 15 and 26 are only in the osxcross release before
+/// v0.2.9
 pub const SUPPORTED_MACOS_SDK_VERSIONS: &[&str] = &[
     "14", "14.0", "14.2", "14.4", "14.5", "15", "15.0", "15.1", "15.2", "15.4", "15.5", "26",
-    "26.0", "26.1", "26.2", "26.4", "26.5",
+    "26.0", "26.1", "26.2", "26.4", "26.5", "27.0", "27.2",
 ];
 
 /// Default macOS SDK version

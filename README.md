@@ -618,7 +618,7 @@ You can specify a specific iPhone SDK version using the `iphone-sdk-version` par
     # iphone-sdk-version not specified - uses default 26.5
 ```
 
-Supported iPhone SDK versions: 17.0, 17.2, 17.4, 17.5, 18.0, 18.1, 18.2, 18.4, 18.5, 26.0, 26.1, 26.2, 26.4, 26.5 (default)
+Supported iPhone SDK versions: 17.0, 17.2, 17.4, 17.5, 18.0, 18.1, 18.2, 18.4, 18.5, 26.0, 26.1, 26.2, 26.4, 26.5 (default), 27.0, 27.1, 27.2. The 17.x SDKs are no longer built by cctools-port; they come from its release v0.1.10, the last one that has them.
 
 ### Custom macOS SDK Version
 
@@ -655,7 +655,7 @@ You can specify a specific macOS SDK version using the `macos-sdk-version` param
     # macos-sdk-version not specified - uses default 26.5
 ```
 
-Supported macOS SDK versions (for non-macOS cross-compilation): 14, 14.0, 14.2, 14.4, 14.5, 15, 15.0, 15.1, 15.2, 15.4, 15.5, 26, 26.0, 26.1, 26.2, 26.4, 26.5 (default)
+Supported macOS SDK versions (for non-macOS cross-compilation): 14, 14.0, 14.2, 14.4, 14.5, 15, 15.0, 15.1, 15.2, 15.4, 15.5, 26, 26.0, 26.1, 26.2, 26.4, 26.5 (default), 27.0, 27.2. The 14.x SDKs and the aliases 15 and 26 are no longer built by osxcross; they come from its release v0.2.8, the last one that has them.
 
 On macOS, any SDK version installed via Xcode can be used.
 
@@ -911,8 +911,8 @@ This action uses the following toolchain versions from [cross-make](https://gith
 | FreeBSD 15 | FreeBSD | 15.2 |
 | NetBSD | NetBSD | 11.1 |
 | NetBSD | NetBSD | 10.1 |
-| macOS | macOS SDK | 26.2 (default), 14.0-26.2 available |
-| iOS | iPhone SDK | 26.2 (default), 17.0-26.2 available |
+| macOS | macOS SDK | 26.5 (default), 14 to 27.2 available on Linux hosts |
+| iOS | iPhone SDK | 26.5 (default), 17.0 to 27.2 available on Linux hosts |
 | Android | NDK | r27d LTS (default), r29 stable available |
 
 ### Supported Glibc Versions
@@ -950,7 +950,12 @@ For iOS targets, use `iphone-sdk-version` parameter to select the SDK version. O
 | 26.1 | iOS 26.1 SDK |
 | 26.2 | iOS 26.2 SDK |
 | 26.4 | iOS 26.4 SDK |
-| 26.5 | iOS 26.5 SDK (default) |
+| 26.5 | iOS 26.5 SDK |
+| 27.0 | iOS 27.0 SDK |
+| 27.1 | iOS 27.1 SDK |
+| 27.2 | iOS 27.2 SDK |
+
+The 17.x SDKs come from cctools-port v0.1.10, the others from v0.1.11.
 
 On macOS, any SDK version installed via Xcode can be used. If the specified version is not found, the system default SDK will be used with a warning.
 
@@ -974,6 +979,10 @@ For macOS (Darwin) targets, use `macos-sdk-version` parameter to select the SDK 
 | 26.2 | macOS 26.2 SDK |
 | 26.4 | macOS 26.4 SDK |
 | 26.5 | macOS 26.5 SDK (default) |
+| 27.0 | macOS 27.0 SDK |
+| 27.2 | macOS 27.2 SDK |
+
+The 14.x SDKs and the aliases 15 and 26 come from osxcross v0.2.8, the others from v0.2.9.
 
 On macOS, any SDK version installed via Xcode can be used.
 

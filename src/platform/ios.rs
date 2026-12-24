@@ -97,6 +97,24 @@ async fn setup_native(
     Ok(env)
 }
 
+/// Release of cctools-port that holds the packages of the current SDK versions
+const CCTOOLS_VERSION: &str = "v0.1.11";
+
+/// Release before it, the last one with the iOS 17 SDKs
+const EARLIER_CCTOOLS_VERSION: &str = "v0.1.10";
+
+/// iPhone SDK versions that only the earlier release has
+const IPHONE_SDKS_OF_EARLIER_RELEASE: &[&str] = &["17.0", "17.2", "17.4", "17.5"];
+
+/// The release of cctools-port that holds the package of an SDK version
+fn cctools_version(iphone_sdk_version: &str) -> &'static str {
+    if IPHONE_SDKS_OF_EARLIER_RELEASE.contains(&iphone_sdk_version) {
+        EARLIER_CCTOOLS_VERSION
+    } else {
+        CCTOOLS_VERSION
+    }
+}
+
 /// Setup ioscross for cross-compilation from Linux
 async fn setup_ioscross(
     arch: Arch,
@@ -117,7 +135,7 @@ async fn setup_ioscross(
         }
     };
 
-    let cctools_version = "v0.1.10";
+    let cctools_version = cctools_version(&args.iphone_sdk_version);
     let iphone_sdk_suffix = args.iphone_sdk_version.replace('.', "-");
 
     let mut cross_compiler_name = format!("ios-{arch_prefix}-cross");
@@ -207,4 +225,29 @@ async fn setup_ioscross(
     ));
 
     Ok(env)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::config::SUPPORTED_IPHONE_SDK_VERSIONS;
+
+    #[test]
+    fn test_cctools_release_of_each_sdk_version() {
+        for sdk in IPHONE_SDKS_OF_EARLIER_RELEASE {
+            assert_eq!(cctools_version(sdk), EARLIER_CCTOOLS_VERSION);
+            assert!(SUPPORTED_IPHONE_SDK_VERSIONS.contains(sdk));
+        }
+        let current: Vec<_> = SUPPORTED_IPHONE_SDK_VERSIONS
+            .iter()
+            .filter(|sdk| !IPHONE_SDKS_OF_EARLIER_RELEASE.contains(sdk))
+            .collect();
+        assert!(current.contains(&&"26.5"));
+        assert!(current.contains(&&"27.0"));
+        assert!(current.contains(&&"27.1"));
+        assert!(current.contains(&&"27.2"));
+        for sdk in current {
+            assert_eq!(cctools_version(sdk), CCTOOLS_VERSION);
+        }
+    }
 }
