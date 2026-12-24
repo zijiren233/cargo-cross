@@ -373,6 +373,17 @@ pub fn link_static_libgcc(env: &mut CrossEnv) {
     env.add_rustflag("-Clink-arg=-lgcc");
 }
 
+/// Compile the C and C++ code of the target position independent: rustc links
+/// the executables of the BSD targets as PIE, as the clang of a BSD host
+/// builds them, while the gcc of the toolchain leaves absolute addresses in
+/// the code, which the linker of a PIE executable rejects. The cc crate adds
+/// -fPIC on its own; these flags reach the build systems that read `CFLAGS`.
+/// The flags the user passes follow, so a later flag wins.
+pub fn compile_position_independent_code(env: &mut CrossEnv) {
+    env.add_cflag("-fPIC");
+    env.add_cxxflag("-fPIC");
+}
+
 /// Setup `BINDGEN_EXTRA_CLANG_ARGS` and related environment variables for cross-compilation sysroot
 pub fn setup_sysroot_env(
     env: &mut CrossEnv,
@@ -489,6 +500,15 @@ pub fn sanitize_cargo_env() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_the_code_of_the_target_is_position_independent_ahead_of_the_flags_of_the_user() {
+        let mut env = CrossEnv::new();
+        compile_position_independent_code(&mut env);
+        env.add_cflag("-fno-pie");
+        assert_eq!(env.cflags, ["-fPIC", "-fno-pie"]);
+        assert_eq!(env.cxxflags, ["-fPIC"]);
+    }
 
     #[test]
     fn test_pkg_config_looks_in_the_sysroot_of_the_target() {

@@ -3,7 +3,10 @@
 use crate::cli::Args;
 use crate::color;
 use crate::config::{Arch, HostPlatform, TargetConfig};
-use crate::env::{add_gcc_lib_dir, link_static_libgcc, setup_sysroot_env, CrossEnv};
+use crate::env::{
+    add_gcc_lib_dir, compile_position_independent_code, link_static_libgcc, setup_sysroot_env,
+    CrossEnv,
+};
 use crate::error::{CrossError, Result};
 use crate::platform::{
     link_libcxx_script, link_target_tools, setup_cmake, setup_cross_compile_prefix,
@@ -125,16 +128,6 @@ pub async fn setup(
     Ok(env)
 }
 
-/// The C and C++ code of the target is compiled position independent: rustc
-/// links the executables of the FreeBSD targets as PIE, as the clang of a
-/// FreeBSD host builds them, while the gcc of the toolchain leaves absolute
-/// addresses in the code, which the linker rejects. The flags the user
-/// passes follow these, so a later flag wins.
-fn compile_position_independent_code(env: &mut CrossEnv) {
-    env.add_cflag("-fPIE");
-    env.add_cxxflag("-fPIE");
-}
-
 /// The script that links through `gcc` without the `--target` argument, for
 /// the 32-bit PowerPC target: rustc passes its linker a clang-style `--target`
 /// because the target specification assumes the clang of a FreeBSD host, and
@@ -254,14 +247,5 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&output.stdout), "-m32 a b.o\n");
 
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn test_the_code_of_the_target_is_position_independent_ahead_of_the_flags_of_the_user() {
-        let mut env = CrossEnv::new();
-        compile_position_independent_code(&mut env);
-        env.add_cflag("-fPIC");
-        assert_eq!(env.cflags, ["-fPIE", "-fPIC"]);
-        assert_eq!(env.cxxflags, ["-fPIE"]);
     }
 }
