@@ -15,11 +15,21 @@ on:
   schedule:
     - cron: "0 18 * * *"
 
+# The token of the workflow reads the repository and nothing more
+permissions:
+  contents: read
+
+# A run of a new push or of an updated pull request takes the place of the one before it
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
+
 jobs:
   # Test cross-compilation on Linux and macOS
   test-action:
     name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -133,6 +143,7 @@ jobs:
   test-action-windows:
     name: Test on Windows
     runs-on: windows-latest
+    timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
@@ -181,7 +192,7 @@ jobs:
         uses: actions/checkout@v6
 
       - name: Install nasm (Windows)
-        uses: ilammy/setup-nasm@v1
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
 
       - name: Build using action
         uses: ./
@@ -215,6 +226,7 @@ jobs:
   test-toolchain-crates:
     name: Test toolchain crates on ${{ matrix.os }} (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -383,6 +395,7 @@ jobs:
   test-sdk-versions:
     name: Test SDK Versions
     runs-on: ubuntu-24.04
+    timeout-minutes: 120
     strategy:
       fail-fast: false
       matrix:
@@ -440,6 +453,7 @@ jobs:
     name: Test projects on ${{ matrix.os }} (${{ matrix.target }}, part ${{ matrix.part }})
     if: github.event_name == 'schedule' || inputs.projects
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
     strategy:
       fail-fast: false
       matrix:
@@ -464,7 +478,7 @@ jobs:
 
       - name: Install nasm (Windows)
         if: runner.os == 'Windows'
-        uses: ilammy/setup-nasm@v1
+        uses: ilammy/setup-nasm@72793074d3c8cdda771dba85f6deafe00623038b # v1.5.2
 
       - name: Build cargo-cross
         uses: ./
