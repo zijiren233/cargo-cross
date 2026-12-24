@@ -516,10 +516,7 @@ jobs:
 
       - name: Build the projects
         shell: bash
-        run: |
-          # The Perl that Git brings cannot configure OpenSSL: the one of the host comes first
-          export PATH="/c/Strawberry/perl/bin:$PATH"
-          scripts/test-projects.sh --group ${{ matrix.part }}/2 ${{ matrix.target }}
+        run: scripts/test-projects.sh --group ${{ matrix.part }}/2 ${{ matrix.target }}
 
       - name: Report the results
         if: always()
