@@ -334,7 +334,7 @@ Most musl targets produce **statically linked binaries by default**, but this va
 
 GNU libc targets produce **dynamically linked binaries by default**. Use `crt-static: true` to enable static linking.
 
-**Glibc version**: By default, the toolchain without a version suffix is used (glibc 2.42 in cross-make v0.8.2). You can specify a different version (2.17, 2.27-2.44) using the `glibc-version` parameter for better compatibility with specific Linux distributions. Not every version is built for every target: 2.36 and later cover all of them, the earlier ones 22 to 30.
+**Glibc version**: By default, the toolchain without a version suffix is used, with the glibc that cross-make builds for its target: 2.28 for x86_64, aarch64, arm, mips and s390x, and the oldest one that builds for the others (2.31 for powerpc64, 2.32 for mips r6, 2.33 for riscv32, 2.35 for riscv64, 2.36 for loongarch64). You can specify a different version (2.17, 2.27-2.44) using the `glibc-version` parameter for better compatibility with specific Linux distributions. Not every version is built for every target: 2.36 and later cover all of them, the earlier ones 22 to 30.
 
 - `i586-unknown-linux-gnu` - Linux i586
 - `i686-unknown-linux-gnu` - Linux i686
@@ -587,7 +587,7 @@ The cross-make toolchains are built against several glibc versions (2.17 and 2.2
       aarch64-unknown-linux-gnu
     glibc-version: "2.44"
 
-# Leave empty for the default glibc (2.42 in cross-make v0.8.2)
+# Leave empty for the default glibc (2.28 for x86_64 and aarch64)
 - name: Build with default glibc
   uses: zijiren233/cargo-cross@v1
   with:
@@ -943,7 +943,7 @@ This action uses the following toolchain versions from [cross-make](https://gith
 | Platform | C Library / SDK | Version |
 |----------|-----------------|---------|
 | Linux musl | musl | 1.2.6 |
-| Linux GNU | glibc | 2.42 (default), 2.17 and 2.27-2.44 available |
+| Linux GNU | glibc | 2.28 (default; higher for a few architectures), 2.17 and 2.27-2.44 available |
 | Linux | Linux Headers | 6.12.122 |
 | Windows | MinGW-w64 | v14.0.0 |
 | FreeBSD 13 | FreeBSD | 14.5 |
