@@ -1,0 +1,15 @@
+[package]
+name = "fixture-hello-dylib"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Build fixture: a C library with a C dependency, as Rust builds them for Android"
+build = "build.rs"
+
+[lib]
+crate-type = ["cdylib"]
+
+[build-dependencies]
+cc = "1"
+
+[workspace]

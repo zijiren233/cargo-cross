@@ -1,0 +1,13 @@
+[package]
+name = "fixture-hello-bindgen"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Build fixture: a crate whose bindings for a C library are generated at build time"
+build = "build.rs"
+
+[build-dependencies]
+bindgen = "0.72"
+cc = "1"
+
+[workspace]

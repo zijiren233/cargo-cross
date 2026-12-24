@@ -271,9 +271,22 @@ jobs:
             targets: |
               x86_64-unknown-linux-musl
               aarch64-unknown-linux-gnu
+          # Android on its usual host; the libraries have to start at pages
+          # of 16 KB
+          - os: ubuntu-24.04
+            name: android
+            android: true
+            targets: |
+              aarch64-linux-android
+              armv7-linux-androideabi
+              x86_64-linux-android
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
+
+      - name: Install libclang (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libclang-dev
 
       - name: Build the crate without native code
         uses: ./
@@ -315,13 +328,52 @@ jobs:
           accept-license: ${{ matrix.license || false }}
           skip-cache: true
 
+      - name: Build the crate with bindings generated at build time
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-bindgen
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
+          skip-cache: true
+
+      # A library of Rust and C, the shape most Rust code takes on Android.
+      # The musl targets make no library of that kind.
+      - name: Build the library with a C dependency
+        if: matrix.android
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-dylib
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
+          skip-cache: true
+
+      # The segments of a library start at a multiple of the page size of
+      # the device: 16 KB on the devices Android 15 runs on
+      - name: Check the page alignment of the Android libraries
+        if: matrix.android
+        shell: bash
+        run: |
+          status=0
+          for lib in tests/fixtures/hello-dylib/target/*/release/*.so; do
+            alignments=$(readelf -lW "$lib" | awk '$1 == "LOAD" { print $NF }' | sort -u | tr '\n' ' ')
+            case "$alignments" in
+              "0x4000 ") echo "✓ $lib is laid out for pages of 16 KB" ;;
+              *) echo "✗ $lib is laid out for pages of: $alignments"; status=1 ;;
+            esac
+          done
+          exit "$status"
+
       # An executable of a Windows target starts on a machine without the
       # toolchain only when it needs no runtime library of the toolchain
       - name: Run the executables of the Windows targets
         if: matrix.run
         shell: bash
         run: |
-          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake}; do
+          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake,hello-bindgen}; do
             for exe in "$dir"/target/*/release/*.exe; do
               "$exe"
             done
