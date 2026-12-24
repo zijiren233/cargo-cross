@@ -13,18 +13,18 @@ xh	x86_64-unknown-freebsd	linux	network-interface 1.1.4 compiles its C helper on
 xh	x86_64-unknown-freebsd	windows	network-interface 1.1.4 compiles its C helper only when the host is macOS or BSD
 #
 # Windows hosts
-# Neither the Perl of Git nor the native Perl of Windows configures OpenSSL for
-# a target of the Unix layout
-gitui	x86_64-unknown-*	windows	openssl-src: no Perl on the host configures OpenSSL for a target of the Unix layout
-rustup	x86_64-unknown-*	windows	openssl-src: no Perl on the host configures OpenSSL for a target of the Unix layout
-nu	x86_64-unknown-*	windows	openssl-src: no Perl on the host configures OpenSSL for a target of the Unix layout
-cargo	x86_64-unknown-*	windows	openssl-src: no Perl on the host configures OpenSSL for a target of the Unix layout
+# The Configure of OpenSSL wants a Perl with Unix paths and complete modules:
+# the Perl of Git lacks modules, the native one of Windows is refused
+gitui	*	windows	openssl-src: the Configure of OpenSSL wants a Perl with Unix paths and complete modules, which the host lacks
+rustup	*	windows	openssl-src: the Configure of OpenSSL wants a Perl with Unix paths and complete modules, which the host lacks
+nu	x86_64-unknown-*	windows	openssl-src: the Configure of OpenSSL wants a Perl with Unix paths and complete modules, which the host lacks
+cargo	x86_64-unknown-*	windows	openssl-src: the Configure of OpenSSL wants a Perl with Unix paths and complete modules, which the host lacks
 # The configure of jemalloc does not get through the shell of Git
 ruff	x86_64-unknown-*	windows	tikv-jemalloc-sys: the configure of jemalloc fails in the shell of Git
 uv	x86_64-unknown-*	windows	tikv-jemalloc-sys: the configure of jemalloc fails in the shell of Git
 ripgrep	x86_64-unknown-linux-musl	windows	tikv-jemalloc-sys: the configure of jemalloc fails in the shell of Git
 # bindgen does not find the headers of the target with the libclang of the host
-quiche	x86_64-unknown-*	windows	boring-sys: bindgen does not find stdlib.h with the libclang of the host
+quiche	*	windows	boring-sys: bindgen does not find stdlib.h with the libclang of the host
 # The build script compiles a resource file whenever the host is Windows
 starship	x86_64-unknown-*	windows	its build script compiles a resource file whenever the host is Windows
 zola	*	windows	its build script compiles a resource file whenever the host is Windows
