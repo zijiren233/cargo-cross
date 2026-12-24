@@ -63,8 +63,12 @@ inputs:
     description: "Directory to store cross compilers"
     required: false
   ndk-version:
-    description: "Android NDK version for Android builds (e.g., r27d, r29). Leave empty for default version (r27d LTS)"
+    description: "Android NDK version for Android builds (e.g., r30). Leave empty for the default version (r30 LTS)"
     required: false
+  android-api:
+    description: "Android API level the code is built for (e.g., 24, 29, 35). It names the compilers of the NDK and is the oldest version of Android the binary runs on"
+    required: false
+    default: "24"
   glibc-version:
     description: "Glibc version for GNU targets (e.g., 2.17, 2.31, 2.44). Leave empty for default version"
     required: false
@@ -411,6 +415,7 @@ runs:
         GH_PROXY: ${{ inputs.github-proxy-mirror }}
         CROSS_COMPILER_DIR: ${{ inputs.cross-compiler-dir }}
         NDK_VERSION: ${{ inputs.ndk-version }}
+        ANDROID_API: ${{ inputs.android-api }}
         GLIBC_VERSION: ${{ inputs.glibc-version }}
         IPHONE_SDK_VERSION: ${{ inputs.iphone-sdk-version }}
         IPHONE_SDK_PATH: ${{ inputs.iphone-sdk-path }}

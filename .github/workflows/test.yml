@@ -377,6 +377,18 @@ jobs:
           accept-license: ${{ matrix.license || false }}
           skip-cache: true
 
+      # The API level names the compilers of the NDK and the platform of CMake
+      - name: Build the crate with a C dependency for a newer API level
+        if: matrix.android
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cc
+          target: ${{ matrix.targets }}
+          android-api: 29
+          skip-cache: true
+
       # The segments of a library start at a multiple of the page size of
       # the device: 16 KB on the devices Android 15 runs on
       - name: Check the page alignment of the Android libraries

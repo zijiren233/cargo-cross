@@ -57,20 +57,19 @@ pub async fn setup(
     // Detect available prebuilt directory after download
     let clang_base_dir = find_prebuilt_bin_dir(&prebuilt_dir, host).await?;
 
-    // Map architecture to Android target prefix
-    let (clang_prefix, android_abi) = match arch {
-        Arch::Armv7 => ("armv7a-linux-androideabi24", "armeabi-v7a"),
-        Arch::Aarch64 => ("aarch64-linux-android24", "arm64-v8a"),
-        Arch::I686 => ("i686-linux-android24", "x86"),
-        Arch::X86_64 => ("x86_64-linux-android24", "x86_64"),
-        Arch::Riscv64 => ("riscv64-linux-android35", "riscv64"),
-        _ => {
-            return Err(CrossError::UnsupportedArchitecture {
-                arch: arch.as_str().to_string(),
-                os: "android".to_string(),
-            });
-        }
+    // The compilers of the NDK take their name from the target and from the
+    // lowest API level the code runs on
+    let Some(compilers) = compilers_for(arch, args.android_api) else {
+        return Err(CrossError::UnsupportedArchitecture {
+            arch: arch.as_str().to_string(),
+            os: "android".to_string(),
+        });
     };
+    let Compilers {
+        prefix: clang_prefix,
+        abi: android_abi,
+        api,
+    } = compilers;
 
     let mut env = CrossEnv::new();
 
@@ -104,7 +103,8 @@ pub async fn setup(
     // Create wrapper toolchain file for cmake
     // Use nested joins to ensure native path separators on Windows
     let wrapper_toolchain_dir = ndk_dir.join("build").join("cmake").join("wrappers");
-    let wrapper_toolchain_file = wrapper_toolchain_dir.join(format!("android-{android_abi}.cmake"));
+    let wrapper_toolchain_file =
+        wrapper_toolchain_dir.join(format!("android-{android_abi}-{api}.cmake"));
     let ndk_toolchain_file = ndk_dir
         .join("build")
         .join("cmake")
@@ -116,7 +116,7 @@ pub async fn setup(
         let toolchain_content = format!(
             r#"# Auto-generated Android toolchain wrapper
 set(ANDROID_ABI "{}")
-set(ANDROID_PLATFORM "android-24")
+set(ANDROID_PLATFORM "android-{api}")
 set(ANDROID_NDK "{}")
 include("{}")
 "#,
@@ -179,6 +179,36 @@ include("{}")
     Ok(env)
 }
 
+/// The compilers of the NDK for a target
+struct Compilers {
+    /// The name of the compilers without `-clang`: the target and its API level
+    prefix: String,
+    /// The ABI of the target, as the NDK names it
+    abi: &'static str,
+    /// The API level in the name: the one given, or the first one of the target
+    api: u32,
+}
+
+/// The compilers of the NDK for a target and the API level the code is built
+/// for. An API level below the first one of the target takes that one.
+fn compilers_for(arch: Arch, api: u32) -> Option<Compilers> {
+    // The target as the compilers are named by it, its first API level, and its ABI
+    let (target, first_api, abi) = match arch {
+        Arch::Armv7 => ("armv7a-linux-androideabi", 21, "armeabi-v7a"),
+        Arch::Aarch64 => ("aarch64-linux-android", 21, "arm64-v8a"),
+        Arch::I686 => ("i686-linux-android", 21, "x86"),
+        Arch::X86_64 => ("x86_64-linux-android", 21, "x86_64"),
+        Arch::Riscv64 => ("riscv64-linux-android", 35, "riscv64"),
+        _ => return None,
+    };
+    let level = api.max(first_api);
+    Some(Compilers {
+        prefix: format!("{target}{level}"),
+        abi,
+        api: level,
+    })
+}
+
 /// Find the prebuilt bin directory in the NDK
 /// Tries multiple possible directory names for cross-platform compatibility
 async fn find_prebuilt_bin_dir(prebuilt_dir: &PathBuf, host: &HostPlatform) -> Result<PathBuf> {
@@ -219,4 +249,38 @@ async fn find_prebuilt_bin_dir(prebuilt_dir: &PathBuf, host: &HostPlatform) -> R
     Err(CrossError::CompilerNotFound {
         path: prebuilt_dir.clone(),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_the_compilers_are_named_by_the_target_and_its_api_level() {
+        let compilers = compilers_for(Arch::Aarch64, 29).unwrap();
+        assert_eq!(compilers.prefix, "aarch64-linux-android29");
+        assert_eq!(compilers.abi, "arm64-v8a");
+        assert_eq!(compilers.api, 29);
+
+        let compilers = compilers_for(Arch::Armv7, 24).unwrap();
+        assert_eq!(compilers.prefix, "armv7a-linux-androideabi24");
+        assert_eq!(compilers.abi, "armeabi-v7a");
+        for (arch, abi) in [
+            (Arch::I686, "x86"),
+            (Arch::X86_64, "x86_64"),
+            (Arch::Aarch64, "arm64-v8a"),
+        ] {
+            assert_eq!(compilers_for(arch, 24).unwrap().abi, abi);
+        }
+
+        // A level below the first one of the target takes that one
+        let compilers = compilers_for(Arch::Riscv64, 24).unwrap();
+        assert_eq!(compilers.prefix, "riscv64-linux-android35");
+        assert_eq!(compilers.api, 35);
+        assert_eq!(
+            compilers_for(Arch::Riscv64, 36).unwrap().prefix,
+            "riscv64-linux-android36"
+        );
+        assert!(compilers_for(Arch::S390x, 24).is_none());
+    }
 }

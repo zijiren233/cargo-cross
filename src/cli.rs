@@ -2,7 +2,7 @@
 
 use crate::config::{
     self, supported_freebsd_versions_str, supported_glibc_versions_str,
-    supported_iphone_sdk_versions_str, supported_macos_sdk_versions_str,
+    supported_iphone_sdk_versions_str, supported_macos_sdk_versions_str, DEFAULT_ANDROID_API,
     DEFAULT_CROSS_MAKE_VERSION, DEFAULT_FREEBSD_VERSION, DEFAULT_GLIBC_VERSION,
     DEFAULT_IPHONE_SDK_VERSION, DEFAULT_MACOS_SDK_VERSION, DEFAULT_NDK_VERSION,
     DEFAULT_QEMU_VERSION, SUPPORTED_FREEBSD_VERSIONS, SUPPORTED_GLIBC_VERSIONS,
@@ -538,6 +538,15 @@ Override macOS SDK path directly. Skips version lookup.")]
           long_help = "\
 Specify Android NDK version for Android targets. Auto-downloaded from Google's official repository.")]
     pub ndk_version: String,
+
+    /// Android API level
+    #[arg(long, default_value_t = DEFAULT_ANDROID_API, env = "ANDROID_API",
+          value_name = "LEVEL", hide_default_value = true, help_heading = "Toolchain Versions",
+          long_help = "\
+Specify the Android API level the code is built for, 21 or later. It names the compilers of the \
+NDK and the headers bindgen reads, and is the oldest version of Android the binary runs on. A \
+target that starts at a later level takes that one: RISC-V at 35.")]
+    pub android_api: u32,
 
     /// QEMU version for user-mode emulation
     #[arg(long, default_value = DEFAULT_QEMU_VERSION, env = "QEMU_VERSION",
@@ -1092,6 +1101,7 @@ impl BuildArgs {
             macos_sdk_version: DEFAULT_MACOS_SDK_VERSION.to_string(),
             freebsd_version: DEFAULT_FREEBSD_VERSION.to_string(),
             ndk_version: DEFAULT_NDK_VERSION.to_string(),
+            android_api: DEFAULT_ANDROID_API,
             qemu_version: DEFAULT_QEMU_VERSION.to_string(),
             cross_make_version: DEFAULT_CROSS_MAKE_VERSION.to_string(),
             ..Default::default()

@@ -43,7 +43,11 @@ pub const DEFAULT_FREEBSD_VERSION: &str = "13";
 pub const DEFAULT_CROSS_MAKE_VERSION: &str = "v0.8.2";
 
 /// Default Android NDK version (LTS)
-pub const DEFAULT_NDK_VERSION: &str = "r27d";
+pub const DEFAULT_NDK_VERSION: &str = "r30";
+
+/// Default Android API level: it names the compilers of the NDK and is the
+/// oldest version of Android the code may use the interfaces of
+pub const DEFAULT_ANDROID_API: u32 = 24;
 
 /// Default QEMU version
 pub const DEFAULT_QEMU_VERSION: &str = "v11.1.3";

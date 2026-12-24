@@ -415,6 +415,8 @@ Targets marked **build-std** have no prebuilt standard library in rustup. `cargo
 - `aarch64-linux-android` - Android ARM64
 - `riscv64-linux-android` - Android RISC-V 64-bit
 
+The NDK is r30 by default (`ndk-version` names another release), and the code is built for API level 24 (`android-api`): the compilers of the NDK are named by that level, the headers bindgen reads follow it, and it is the oldest version of Android the binary runs on. `riscv64-linux-android` starts at API level 35.
+
 Libraries (`cdylib`) are laid out for devices with pages of 16 KB, which Android 15 runs on, whatever the NDK release in use.
 
 ### iOS
@@ -440,7 +442,8 @@ Libraries (`cdylib`) are laid out for devices with pages of 16 KB, which Android
 | `source-dir` | Directory containing the Rust project | `${{ github.workspace }}` |
 | `github-proxy-mirror` | GitHub proxy mirror URL | |
 | `cross-compiler-dir` | Directory to store cross compilers | |
-| `ndk-version` | Android NDK version (e.g., r27d, r29) | `r27d` (LTS) |
+| `ndk-version` | Android NDK version (e.g., r30, r27d) | `r30` (LTS) |
+| `android-api` | Android API level the code is built for (e.g., 24, 29, 35) | `24` |
 | `glibc-version` | Glibc version for GNU targets (e.g., 2.17, 2.31, 2.44) | (default) |
 | `iphone-sdk-version` | iPhone SDK version for iOS targets (non-macOS: bundled SDKs, macOS: installed Xcode SDK) | (default 26.5) |
 | `iphone-sdk-path` | Override iPhoneOS SDK path for device targets (skips version lookup, native macOS only) | |
@@ -509,7 +512,8 @@ Libraries (`cdylib`) are laid out for devices with pages of 16 KB, which Android
     targets: |
       aarch64-linux-android
       armv7-linux-androideabi
-    # ndk-version: r29  # Optional: specify NDK version (default: r27d LTS)
+    # ndk-version: r27d  # Optional: another release of the NDK (default: r30 LTS)
+    # android-api: 29    # Optional: the API level the code is built for (default: 24)
 ```
 
 ### Custom Compiler
@@ -955,7 +959,7 @@ This action uses the following toolchain versions from [cross-make](https://gith
 | NetBSD | NetBSD | 10.1 |
 | macOS | macOS SDK | 26.5 (default), 14 to 27.2 available on Linux hosts |
 | iOS | iPhone SDK | 26.5 (default), 17.0 to 27.2 available on Linux hosts |
-| Android | NDK | r27d LTS (default), r29 stable available |
+| Android | NDK | r30 LTS (default), older releases by name such as r27d |
 
 ### Supported Glibc Versions
 
