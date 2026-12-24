@@ -462,16 +462,15 @@ async fn prepare_target(
     // CLI args have highest priority: CLI > env vars > auto-config
     apply_user_overrides(&mut cross_env, args);
 
-    // Enable build-std if auto-detected (target exists in rustc but not in rustup)
-    if auto_build_std && args.build_std.is_none() && cross_env.build_std.is_none() {
+    // Enable build-std if auto-detected (target exists in rustc but not in rustup);
+    // a `-Z build-std` the user passes on to cargo stands for it
+    let z_build_std = cargo_cross::cargo::z_flag_build_std(args);
+    if auto_build_std && args.build_std.is_none() && cross_env.build_std.is_none() && !z_build_std {
         cross_env.build_std = Some("true".to_string());
     }
 
     // Handle build-std requirement
-    let needs_build_std =
-        args.build_std.is_some() || args.panic_immediate_abort || cross_env.build_std.is_some();
-
-    if needs_build_std {
+    if cargo_cross::cargo::wants_build_std(args, &cross_env) {
         ensure_rust_src(actual_target, args.toolchain.as_deref()).await?;
     }
 

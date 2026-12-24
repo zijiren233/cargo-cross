@@ -593,9 +593,10 @@ pub async fn ensure_target_installed(target: &str, toolchain: Option<&str>) -> R
     let output = run_command_output(&mut cmd, "rustup").await?;
     let available = String::from_utf8_lossy(&output.stdout);
 
+    // A line names a target and may add "(installed)"
     if available
         .lines()
-        .any(|line| line.trim().starts_with(target))
+        .any(|line| line.split_whitespace().next() == Some(target))
     {
         // Install target
         color::log_info(&format!(
@@ -622,6 +623,12 @@ pub async fn ensure_target_installed(target: &str, toolchain: Option<&str>) -> R
     // Check if target exists in rustc (requires build-std)
     let mut cmd = TokioCommand::new("rustc");
     cmd.args(["--print=target-list"]);
+    if let Some(tc) = toolchain {
+        // The variable reaches the proxy of rustup and leaves a rustc of
+        // another source alone: the list has to come from the toolchain
+        // cargo runs with, which may know other targets than the default one
+        cmd.env("RUSTUP_TOOLCHAIN", tc);
+    }
     let output = run_command_output(&mut cmd, "rustc").await?;
 
     let targets = String::from_utf8_lossy(&output.stdout);
@@ -636,6 +643,23 @@ pub async fn ensure_target_installed(target: &str, toolchain: Option<&str>) -> R
     Err(CrossError::BuildStdRequired {
         target: target.to_string(),
     })
+}
+
+/// Whether the user passes `-Z build-std` on to cargo
+pub fn z_flag_build_std(args: &Args) -> bool {
+    args.cargo_z_flags
+        .iter()
+        .any(|flag| flag.starts_with("build-std"))
+}
+
+/// Whether the build goes through `-Z build-std`, which needs the sources
+/// of the standard library: through the options of cargo-cross or through a
+/// `-Z` flag passed on to cargo
+pub fn wants_build_std(args: &Args, cross_env: &CrossEnv) -> bool {
+    z_flag_build_std(args)
+        || args.build_std.is_some()
+        || args.panic_immediate_abort
+        || cross_env.build_std.is_some()
 }
 
 /// Add rust-src component if needed for build-std
@@ -696,6 +720,35 @@ mod tests {
             None,
         );
         format_command_from_cmd(&command)
+    }
+
+    #[test]
+    fn test_build_std_through_a_z_flag_needs_the_sources_too() {
+        let with = |build| Args {
+            toolchain: None,
+            command: Command::build(),
+            targets: vec!["x86_64-unknown-linux-gnu".to_string()],
+            no_cargo_target: true,
+            init_runner: false,
+            cross_make_version: "test".to_string(),
+            cross_compiler_dir: std::env::temp_dir(),
+            build,
+        };
+        let plain = with(BuildArgs::default_for_host());
+        assert!(!wants_build_std(&plain, &CrossEnv::new()));
+
+        // A `-Z` flag of another kind leaves the standard library alone
+        let mut build = BuildArgs::default_for_host();
+        build.cargo_z_flags = vec!["unstable-options".to_string()];
+        assert!(!wants_build_std(&with(build), &CrossEnv::new()));
+
+        let mut build = BuildArgs::default_for_host();
+        build.cargo_z_flags = vec!["build-std=core,alloc".to_string()];
+        assert!(wants_build_std(&with(build), &CrossEnv::new()));
+
+        let mut cross_env = CrossEnv::new();
+        cross_env.set_build_std("std");
+        assert!(wants_build_std(&plain, &cross_env));
     }
 
     #[test]
