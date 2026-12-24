@@ -93,6 +93,7 @@ pub async fn setup(
     }
     set_gcc_lib_paths(&mut env, &compiler_dir, &bin_prefix);
     link_static_libgcc(&mut env);
+    compile_position_independent_code(&mut env);
 
     // Set BINDGEN_EXTRA_CLANG_ARGS for cross-compilation
     setup_sysroot_env(&mut env, &compiler_dir, &bin_prefix, rust_target);
@@ -116,6 +117,16 @@ pub async fn setup(
     ));
 
     Ok(env)
+}
+
+/// The C and C++ code of the target is compiled position independent: rustc
+/// links the executables of the FreeBSD targets as PIE, as the clang of a
+/// FreeBSD host builds them, while the gcc of the toolchain leaves absolute
+/// addresses in the code, which the linker rejects. The flags the user
+/// passes follow these, so a later flag wins.
+fn compile_position_independent_code(env: &mut CrossEnv) {
+    env.add_cflag("-fPIE");
+    env.add_cxxflag("-fPIE");
 }
 
 /// The script that links through `gcc` without the `--target` argument, for
@@ -237,5 +248,14 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&output.stdout), "-m32 a b.o\n");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_the_code_of_the_target_is_position_independent_ahead_of_the_flags_of_the_user() {
+        let mut env = CrossEnv::new();
+        compile_position_independent_code(&mut env);
+        env.add_cflag("-fPIC");
+        assert_eq!(env.cflags, ["-fPIE", "-fPIC"]);
+        assert_eq!(env.cxxflags, ["-fPIE"]);
     }
 }
