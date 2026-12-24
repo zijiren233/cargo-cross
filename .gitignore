@@ -1,4 +1,6 @@
 /target
+/tests/fixtures/*/target
+/tests/fixtures/*/Cargo.lock
 .DS_Store
 /.idea
 /.vscode

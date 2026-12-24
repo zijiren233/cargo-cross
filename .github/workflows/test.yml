@@ -31,6 +31,10 @@ jobs:
           - |
             i686-pc-windows-gnu
             x86_64-pc-windows-gnu
+          # Windows LLVM
+          - |
+            x86_64-pc-windows-gnullvm
+            aarch64-pc-windows-gnullvm
           # FreeBSD
           - |
             x86_64-unknown-freebsd
@@ -129,6 +133,10 @@ jobs:
           - |
             x86_64-pc-windows-gnu
             i686-pc-windows-gnu
+          # Windows LLVM
+          - |
+            x86_64-pc-windows-gnullvm
+            aarch64-pc-windows-gnullvm
           # Linux musl
           - |
             x86_64-unknown-linux-musl
@@ -188,6 +196,51 @@ jobs:
               exit 1
             fi
           done <<< "${{ matrix.target }}"
+
+  # Crates with a C and a C++ dependency on the toolchains that bring their own runtime
+  test-toolchain-crates:
+    name: Test toolchain crates on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Build the crate without native code
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello
+          target: |
+            x86_64-pc-windows-gnullvm
+            aarch64-pc-windows-gnullvm
+          skip-cache: true
+
+      - name: Build the crate with a C dependency
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cc
+          target: |
+            x86_64-pc-windows-gnullvm
+            aarch64-pc-windows-gnullvm
+          skip-cache: true
+
+      - name: Build the crate with a C++ dependency
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cpp
+          target: |
+            x86_64-pc-windows-gnullvm
+            aarch64-pc-windows-gnullvm
+          skip-cache: true
 
   # Test SDK versions on Linux x86_64
   test-sdk-versions:

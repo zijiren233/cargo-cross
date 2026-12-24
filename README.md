@@ -7,7 +7,7 @@ A powerful GitHub Action for building, testing, and checking Rust projects with 
 - 🚀 **Cross-compilation support** for Linux (GNU/musl), Windows, macOS, FreeBSD, NetBSD, Android, and iOS
 - 🖥️ **Multi-platform hosts** - runs on Linux (x86_64/aarch64/armv7/riscv64/s390x/powerpc64/powerpc64le/mips64/mips64el/loongarch64), macOS (x86_64/aarch64), and Windows (x86_64)
 - 📦 **Automatic toolchain setup** - downloads and configures cross-compilers as needed
-- 🎯 **Multiple target support** - build for 64+ target platforms in a single run
+- 🎯 **Multiple target support** - build for 70+ target platforms in a single run
 - 🏗️ **Workspace support** - work with entire workspaces or specific packages
 - ⚡ **Flexible linking** - some musl targets default to static (varies by target), GNU targets default to dynamic, both configurable via `crt-static` parameter
 - 🔧 **Flexible configuration** - extensive customization options
@@ -366,6 +366,10 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 
 - `i686-pc-windows-gnu` - Windows i686 (MinGW)
 - `x86_64-pc-windows-gnu` - Windows x86_64 (MinGW)
+- `x86_64-pc-windows-gnullvm` - Windows x86_64 (LLVM runtime)
+- `aarch64-pc-windows-gnullvm` - Windows ARM64 (LLVM runtime)
+
+The `gnullvm` targets use the clang toolchain of cross-make with the LLVM runtime (libc++, libunwind, compiler-rt) and the mingw-w64 CRT. They need no SDK and build from Linux, macOS and Windows hosts, including ARM64 Windows. Rust ranks them tier 2: crates whose build scripts pick a branch by `target_env = "msvc"` take the GNU branch for them. C and C++ dependencies use the LLVM C++ runtime, which `cargo-cross` selects for the cc crate.
 
 ### FreeBSD
 

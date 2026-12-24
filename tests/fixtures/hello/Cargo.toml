@@ -1,0 +1,8 @@
+[package]
+name = "fixture-hello"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Build fixture: a crate without native code"
+
+[workspace]

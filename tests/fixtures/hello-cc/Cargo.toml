@@ -1,0 +1,12 @@
+[package]
+name = "fixture-hello-cc"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Build fixture: a crate with a C dependency"
+build = "build.rs"
+
+[build-dependencies]
+cc = "1"
+
+[workspace]

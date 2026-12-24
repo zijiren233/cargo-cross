@@ -193,6 +193,8 @@ impl Arch {
 pub enum Libc {
     Musl,
     Gnu,
+    /// The LLVM runtime of a Windows LLVM target (gnullvm)
+    Gnullvm,
     Msvc,
 }
 
@@ -202,6 +204,7 @@ impl Libc {
         match self {
             Self::Musl => "musl",
             Self::Gnu => "gnu",
+            Self::Gnullvm => "gnullvm",
             Self::Msvc => "msvc",
         }
     }
@@ -420,6 +423,11 @@ pub static TARGETS: std::sync::LazyLock<HashMap<&'static str, TargetConfig>> =
             TargetConfig::new("i686-pc-windows-gnu", Os::Windows, Arch::I686).with_libc(Libc::Gnu),
             TargetConfig::new("x86_64-pc-windows-gnu", Os::Windows, Arch::X86_64)
                 .with_libc(Libc::Gnu),
+            // Windows LLVM targets, served by the clang toolchain of cross-make
+            TargetConfig::new("x86_64-pc-windows-gnullvm", Os::Windows, Arch::X86_64)
+                .with_libc(Libc::Gnullvm),
+            TargetConfig::new("aarch64-pc-windows-gnullvm", Os::Windows, Arch::Aarch64)
+                .with_libc(Libc::Gnullvm),
             // FreeBSD targets
             TargetConfig::new("x86_64-unknown-freebsd", Os::FreeBsd, Arch::X86_64),
             TargetConfig::new("aarch64-unknown-freebsd", Os::FreeBsd, Arch::Aarch64),
@@ -759,6 +767,16 @@ mod tests {
     fn test_libc_as_str() {
         assert_eq!(Libc::Musl.as_str(), "musl");
         assert_eq!(Libc::Gnu.as_str(), "gnu");
+        assert_eq!(Libc::Gnullvm.as_str(), "gnullvm");
+    }
+
+    #[test]
+    fn test_windows_llvm_targets() {
+        for target in ["x86_64-pc-windows-gnullvm", "aarch64-pc-windows-gnullvm"] {
+            let config = get_target_config(target).unwrap();
+            assert_eq!(config.os, Os::Windows);
+            assert_eq!(config.libc, Some(Libc::Gnullvm));
+        }
     }
 
     #[test]
