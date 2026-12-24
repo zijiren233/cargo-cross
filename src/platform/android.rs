@@ -74,11 +74,19 @@ pub async fn setup(
 
     let mut env = CrossEnv::new();
 
-    // Set compiler paths
-    // On Windows, Android NDK provides .cmd wrappers (not .exe) for clang
-    // These .cmd scripts set up the environment and call the real clang
-    // We must use .cmd extension because Windows won't execute extensionless files
-    let clang_ext = if host.is_windows() { ".cmd" } else { "" };
+    // Set compiler paths. On Windows the NDK names the compilers for a
+    // target with an extension: an .exe, which the releases up to r27 have
+    // next to a .cmd wrapper that r28 dropped
+    let clang_ext = if host.is_windows() {
+        let program = clang_base_dir.join(format!("{clang_prefix}-clang.exe"));
+        if program.exists() {
+            ".exe"
+        } else {
+            ".cmd"
+        }
+    } else {
+        ""
+    };
     env.set_cc(format!("{clang_prefix}-clang{clang_ext}"));
     env.set_cxx(format!("{clang_prefix}-clang++{clang_ext}"));
     let tool_ext = if host.is_windows() { ".exe" } else { "" };
@@ -86,6 +94,12 @@ pub async fn setup(
     env.set_ranlib(format!("llvm-ranlib{tool_ext}"));
     env.set_linker(format!("{clang_prefix}-clang{clang_ext}"));
     env.add_path(&clang_base_dir);
+
+    // The segments of the binary start at a multiple of the page size of the
+    // device, 4 KB by default in an NDK before r28: a device with pages of
+    // 16 KB, as Android 15 runs on, does not load such a binary
+    env.add_link_arg("-Wl,-z,max-page-size=16384");
+    env.add_link_arg("-Wl,-z,common-page-size=16384");
 
     // Create wrapper toolchain file for cmake
     // Use nested joins to ensure native path separators on Windows
@@ -140,6 +154,16 @@ include("{}")
             env.set_env("LIBCLANG_PATH", libclang_path.display().to_string());
             break;
         }
+    }
+
+    // The headers of the target for bindgen, found the way the compiler
+    // wrappers of the NDK find them: by the target and its sysroot
+    let sysroot = ndk_llvm_base.join("sysroot");
+    if sysroot.exists() {
+        env.set_bindgen_args(
+            rust_target,
+            format!("--target={clang_prefix} --sysroot={}", sysroot.display()),
+        );
     }
 
     color::log_success(&format!(
