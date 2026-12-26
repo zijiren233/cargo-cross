@@ -193,20 +193,15 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     // find_path and find_package look under the roots alone: without this they
     // go on into the directories of the host machine after the sysroot, and a
     // library or a header of the host is taken for one of the target. The
-    // programs, as make and pkg-config, keep coming from the host. A root the
-    // user names in CMAKE_PREFIX_PATH joins the roots, given in the
-    // environment or on the command line of CMake: a directory of libraries
-    // of the target that the user prepared stays usable.
+    // programs, as make and pkg-config, keep coming from the host. The
+    // prefixes the user names join the roots.
     if let Some(root) = cross_env.sysroot.as_deref() {
         push_cmake_set_path(&mut lines, "CMAKE_FIND_ROOT_PATH", root);
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM", "NEVER");
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY", "ONLY");
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_INCLUDE", "ONLY");
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE", "ONLY");
-        lines.push(
-            r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH}")"#
-                .to_string(),
-        );
+        lines.extend(prefix_roots_lines());
     }
 
     if let Some(sdkroot) = cross_env.sdkroot.as_deref() {
@@ -255,6 +250,25 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     let mut content = lines.join("\n");
     content.push('\n');
     content
+}
+
+/// The lines of a toolchain file that let the prefixes the user names in
+/// `CMAKE_PREFIX_PATH` join the roots of the search of CMake, for a toolchain
+/// whose search keeps to the roots. A build script hands CMake the directory
+/// of a library it built for the target that way, given on the command line
+/// of CMake or in its environment, as the cmake crate does for the zlib of
+/// libz-sys. CMake searches a prefix as it is only where it lies under a
+/// root, so each prefix becomes a root of its own. The variable of the
+/// environment is a list of paths in the form of the host, separated by
+/// colons on Unix, and a list of CMake needs semicolons: `.../out:` taken as
+/// it is would be a root that does not exist.
+pub(crate) fn prefix_roots_lines() -> [String; 3] {
+    [
+        r#"file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}" _cargo_cross_prefixes)"#.to_string(),
+        r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};${_cargo_cross_prefixes}")"#
+            .to_string(),
+        "unset(_cargo_cross_prefixes)".to_string(),
+    ]
 }
 
 fn cmake_system_name_and_processor(target_config: &TargetConfig) -> (&'static str, &'static str) {

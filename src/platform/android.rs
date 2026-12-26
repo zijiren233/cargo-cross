@@ -6,7 +6,7 @@ use crate::config::{Arch, HostPlatform, TargetConfig};
 use crate::download::download_and_extract;
 use crate::env::CrossEnv;
 use crate::error::{CrossError, Result};
-use crate::platform::{setup_cmake, to_cmake_path};
+use crate::platform::{prefix_roots_lines, setup_cmake, to_cmake_path};
 use std::path::{Path, PathBuf};
 use tokio::fs;
 
@@ -110,21 +110,27 @@ pub async fn setup(
         .join("cmake")
         .join("android.toolchain.cmake");
 
-    if !wrapper_toolchain_file.exists() {
+    // The toolchain file of the NDK stands behind the wrapper that names the
+    // target. The wrapper is written again when its content is not what this
+    // version writes: a directory of toolchains kept from an earlier version
+    // holds the wrapper of that one
+    let toolchain_content =
+        android_toolchain_wrapper(&ndk_dir, &ndk_toolchain_file, android_abi, api);
+    let current = match fs::read_to_string(&wrapper_toolchain_file).await {
+        Ok(content) => Some(content),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
+        Err(source) => {
+            return Err(CrossError::IoError {
+                message: format!(
+                    "Failed to read the Android toolchain wrapper at {}",
+                    wrapper_toolchain_file.display()
+                ),
+                source,
+            })
+        }
+    };
+    if current.as_deref() != Some(toolchain_content.as_str()) {
         fs::create_dir_all(&wrapper_toolchain_dir).await?;
-
-        let toolchain_content = format!(
-            r#"# Auto-generated Android toolchain wrapper
-set(ANDROID_ABI "{}")
-set(ANDROID_PLATFORM "android-{api}")
-set(ANDROID_NDK "{}")
-include("{}")
-"#,
-            android_abi,
-            to_cmake_path(&ndk_dir),
-            to_cmake_path(&ndk_toolchain_file)
-        );
-
         fs::write(&wrapper_toolchain_file, toolchain_content).await?;
     }
 
@@ -180,6 +186,29 @@ include("{}")
     ));
 
     Ok(env)
+}
+
+/// The toolchain file of the NDK, behind the variables that name the target.
+/// The toolchain of the NDK keeps the search of CMake to its roots, so the
+/// prefixes the user names in CMAKE_PREFIX_PATH join them, as in the toolchain
+/// file cargo-cross writes for the other targets.
+fn android_toolchain_wrapper(
+    ndk_dir: &Path,
+    ndk_toolchain_file: &Path,
+    android_abi: &str,
+    api: u32,
+) -> String {
+    let mut lines = vec![
+        "# Auto-generated Android toolchain wrapper".to_string(),
+        format!("set(ANDROID_ABI \"{android_abi}\")"),
+        format!("set(ANDROID_PLATFORM \"android-{api}\")"),
+        format!("set(ANDROID_NDK \"{}\")", to_cmake_path(ndk_dir)),
+        format!("include(\"{}\")", to_cmake_path(ndk_toolchain_file)),
+    ];
+    lines.extend(prefix_roots_lines());
+    let mut content = lines.join("\n");
+    content.push('\n');
+    content
 }
 
 /// The compilers of the NDK for a target
@@ -271,6 +300,28 @@ async fn find_prebuilt_bin_dir(prebuilt_dir: &PathBuf, host: &HostPlatform) -> R
 mod tests {
     use super::*;
 
+    #[test]
+    fn test_the_toolchain_wrapper_lets_the_prefixes_of_the_user_join_the_roots() {
+        let content = android_toolchain_wrapper(
+            Path::new("/ndk"),
+            Path::new("/ndk/build/cmake/android.toolchain.cmake"),
+            "arm64-v8a",
+            24,
+        );
+        assert!(content.starts_with(concat!(
+            "# Auto-generated Android toolchain wrapper\n",
+            "set(ANDROID_ABI \"arm64-v8a\")\n",
+            "set(ANDROID_PLATFORM \"android-24\")\n",
+            "set(ANDROID_NDK \"/ndk\")\n",
+            "include(\"/ndk/build/cmake/android.toolchain.cmake\")\n",
+        )));
+        // Behind the toolchain of the NDK, which sets the roots and keeps the
+        // search to them
+        let include = content.find("include(").unwrap();
+        let roots = content.find("string(APPEND CMAKE_FIND_ROOT_PATH").unwrap();
+        assert!(include < roots, "{content}");
+        assert!(content.contains(r#"file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}""#));
+    }
     #[test]
     fn test_the_compilers_are_named_by_the_target_and_its_api_level() {
         let dir =
