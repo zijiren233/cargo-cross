@@ -236,7 +236,7 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     for flag in &cross_env.cmake_last_flags {
         for kind in ["C", "CXX"] {
             lines.push(format!(
-                "string(APPEND CMAKE_{kind}_FLAGS \" {}\");",
+                "string(APPEND CMAKE_{kind}_FLAGS \" {}\")",
                 escape_cmake_value(flag)
             ));
         }

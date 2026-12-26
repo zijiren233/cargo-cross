@@ -1067,6 +1067,75 @@ mod tests {
         );
     }
 
+    // A toolchain file with every part it can have besides the settings of a
+    // target of the MSVC ABI, which the test above covers: a path with a space
+    // in it, the roots, the flags that come last, the flags of the linkers.
+    // The tests that compare strings did not see a semicolon behind a command,
+    // which CMake refuses to read: so CMake reads the file here, on each host
+    // the unit tests run on
+    #[test]
+    fn test_cmake_reads_a_toolchain_file_with_every_part() {
+        let cmake = |arguments: &[String]| {
+            std::process::Command::new("cmake")
+                .args(arguments)
+                .output()
+                .expect("CMake starts")
+        };
+        if !cmake(&["--version".to_string()]).status.success() {
+            return;
+        }
+        let target_config = get_target_config("x86_64-unknown-linux-musl").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_sysroot(std::path::Path::new("/tool chains/x86_64-linux-musl/cross"));
+        env.add_cflag("-O2");
+        env.add_cflag("-isystem/tool chains/sdk/include");
+        env.add_cxxflag("-isystem/tool chains/sdk/include");
+        env.add_cmake_last_flag("--target=x86_64-w64-mingw32".to_string());
+        // The form the MSVC targets give a library directory of the SDK in
+        env.add_cmake_link_flag("/libpath:\"/tool chains/sdk/lib\"".to_string());
+        let mut content = render_cmake_toolchain_file(target_config, &env);
+        content.push_str(
+            "message(STATUS \"[${CMAKE_C_FLAGS}][${CMAKE_CXX_FLAGS}][${CMAKE_EXE_LINKER_FLAGS}]\")\n",
+        );
+        let directory = std::env::temp_dir().join(format!(
+            "cargo-cross-toolchain-{}-every-part",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("toolchain.cmake");
+        std::fs::write(&file, content).unwrap();
+
+        // The flags as the cmake crate hands them over, the target of rustc
+        // behind everything else
+        let output = cmake(&[
+            "-DCMAKE_C_FLAGS=-O2 -isystem/tool chains/sdk/include --target=x86_64-pc-windows-gnu"
+                .to_string(),
+            "-DCMAKE_CXX_FLAGS=-O2 -isystem/tool chains/sdk/include".to_string(),
+            "-P".to_string(),
+            file.display().to_string(),
+        ]);
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stderr}");
+        assert!(
+            stdout.contains(
+                "[-O2 \"-isystem/tool chains/sdk/include\" --target=x86_64-pc-windows-gnu --target=x86_64-w64-mingw32]"
+            ),
+            "{stdout}"
+        );
+        assert!(
+            stdout
+                .contains("[-O2 \"-isystem/tool chains/sdk/include\" --target=x86_64-w64-mingw32]"),
+            "{stdout}"
+        );
+        assert!(
+            stdout.contains("[ /libpath:\"/tool chains/sdk/lib\"]"),
+            "{stdout}"
+        );
+    }
+
     #[test]
     fn test_render_cmake_toolchain_file_for_freebsd() {
         let mut env = CrossEnv::new();

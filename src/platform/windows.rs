@@ -477,13 +477,15 @@ mod tests {
         assert_eq!(env.cxxflags, [target]);
 
         // The toolchain file of CMake ends with it, behind the flags a build
-        // script hands over; a target without the flag has no such line
+        // script hands over; a target without the flag has no such line. That
+        // CMake can read the file is checked with CMake itself, in the tests
+        // of the toolchain file
         let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
         let rendered = render_cmake_toolchain_file(target_config, &env);
         assert!(
             rendered.ends_with(concat!(
-                "string(APPEND CMAKE_C_FLAGS \" --target=x86_64-w64-mingw32\");\n",
-                "string(APPEND CMAKE_CXX_FLAGS \" --target=x86_64-w64-mingw32\");\n",
+                "string(APPEND CMAKE_C_FLAGS \" --target=x86_64-w64-mingw32\")\n",
+                "string(APPEND CMAKE_CXX_FLAGS \" --target=x86_64-w64-mingw32\")\n",
             )),
             "{rendered}"
         );
