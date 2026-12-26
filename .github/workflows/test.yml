@@ -273,6 +273,20 @@ jobs:
             targets: |
               x86_64-pc-windows-gnu
               i686-pc-windows-gnu
+          # MSVC on its own host, where the paths are written with backslashes
+          # and the executable of x86_64 runs
+          - os: windows-latest
+            name: msvc
+            license: true
+            run: true
+            targets: |
+              x86_64-pc-windows-msvc
+          # The LLVM targets of Windows on a host of Windows
+          - os: windows-latest
+            name: windows-llvm
+            targets: |
+              x86_64-pc-windows-gnullvm
+              aarch64-pc-windows-gnullvm
           - os: ubuntu-24.04
             name: netbsd
             targets: |
