@@ -270,6 +270,12 @@ async fn setup_gnullvm(
     env.add_path(toolchain_dir.join("bin"));
     env.add_path(toolchain_dir.join("clang").join("bin"));
 
+    // The cmake crate names the resource compiler after the C compiler, whose
+    // name it takes with gcc replaced by windres: the driver of the LLVM
+    // targets keeps its name, gets the options of rc and refuses them. The
+    // toolchain names windres.
+    env.set_cmake_rc_compiler(format!("{bin_prefix}-windres{exe_ext}"));
+
     // Set COMPILER_PATH for cc crate
     let bin_dir = toolchain_dir.join("bin");
     env.set_env("COMPILER_PATH", bin_dir.display().to_string());

@@ -1,0 +1,12 @@
+[package]
+name = "fixture-hello-cmake-rc"
+version = "0.0.0"
+edition = "2021"
+publish = false
+description = "Build fixture: a crate with a CMake dependency that compiles a resource file"
+build = "build.rs"
+
+[build-dependencies]
+cmake = "0.1"
+
+[workspace]

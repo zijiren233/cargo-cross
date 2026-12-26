@@ -1133,6 +1133,80 @@ mod tests {
         );
     }
 
+    // A target of Windows names its resource compiler by name, as the other
+    // tools: CMake finds it on the path of the environment. A target that
+    // names none leaves the search of CMake alone.
+    #[test]
+    fn test_the_toolchain_file_names_the_resource_compiler_of_the_target() {
+        let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_cmake_rc_compiler("x86_64-w64-mingw32-windres");
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        assert!(
+            rendered.contains(
+                "set(CMAKE_RC_COMPILER \"x86_64-w64-mingw32-windres\" CACHE FILEPATH \"RC compiler\" FORCE)"
+            ),
+            "{rendered}"
+        );
+
+        let rendered = render_cmake_toolchain_file(target_config, &CrossEnv::new());
+        assert!(!rendered.contains("CMAKE_RC_COMPILER"), "{rendered}");
+    }
+
+    // The cmake crate gives CMake a resource compiler on its command line,
+    // named after the C compiler with gcc replaced by windres: for a compiler
+    // whose name has no gcc in it that is the compiler itself. The toolchain
+    // file overwrites that entry of the cache with the windres of the
+    // toolchain: a variable alone would cover it for the project, but the
+    // platform information of the compiler would never match the cache, and
+    // CMake would configure again without end. CMake reads it so here.
+    // The test needs CMake; where it is not installed the test says nothing
+    #[test]
+    fn test_cmake_takes_the_resource_compiler_of_the_toolchain_file_over_its_command_line() {
+        let cmake = |arguments: &[String]| {
+            std::process::Command::new("cmake")
+                .args(arguments)
+                .output()
+                .expect("CMake starts")
+        };
+        if !cmake(&["--version".to_string()]).status.success() {
+            return;
+        }
+        let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_cmake_rc_compiler("/tool chains/clang/bin/x86_64-w64-mingw32-windres");
+        let mut content = render_cmake_toolchain_file(target_config, &env);
+        content.push_str("message(STATUS \"[${CMAKE_RC_COMPILER}][$CACHE{CMAKE_RC_COMPILER}]\")\n");
+        let directory = std::env::temp_dir().join(format!(
+            "cargo-cross-toolchain-{}-resource-compiler-read",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("toolchain.cmake");
+        std::fs::write(&file, content).unwrap();
+
+        // the argument the cmake crate gives for a compiler that is not gcc
+        let output = cmake(&[
+            "-DCMAKE_RC_COMPILER=/tool chains/clang/bin/x86_64-w64-mingw32-clang".to_string(),
+            "-P".to_string(),
+            file.display().to_string(),
+        ]);
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stderr}");
+        // the entry of the cache is the windres too: the compiler of the
+        // command line is gone
+        assert!(
+            stdout.contains(
+                "[/tool chains/clang/bin/x86_64-w64-mingw32-windres][/tool chains/clang/bin/x86_64-w64-mingw32-windres]"
+            ),
+            "{stdout}"
+        );
+    }
+
     #[test]
     fn test_render_cmake_toolchain_file_for_freebsd() {
         let mut env = CrossEnv::new();

@@ -70,6 +70,8 @@ pub struct CrossEnv {
     /// Flags of the C++ compiler of CMake that the ones of the cc crate do
     /// not reach
     pub cmake_cxx_flags: Vec<String>,
+    /// The resource compiler of CMake for a target of Windows
+    pub cmake_rc_compiler: Option<String>,
     /// Additional target-specific environment variables
     pub extra_env: HashMap<String, String>,
 }
@@ -198,6 +200,11 @@ impl CrossEnv {
     /// Add a flag for the C++ compiler of CMake
     pub fn add_cmake_cxx_flag(&mut self, flag: impl Into<String>) {
         self.cmake_cxx_flags.push(flag.into());
+    }
+
+    /// Set the resource compiler of CMake
+    pub fn set_cmake_rc_compiler(&mut self, compiler: impl Into<String>) {
+        self.cmake_rc_compiler = Some(compiler.into());
     }
 
     /// Set build-std crates

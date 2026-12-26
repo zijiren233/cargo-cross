@@ -180,6 +180,21 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     if let Some(path) = linker.as_deref() {
         push_cmake_set_path(&mut lines, "CMAKE_LINKER", path);
     }
+    if let Some(path) = cross_env
+        .cmake_rc_compiler
+        .as_deref()
+        .map(|tool| resolve_tool_path(tool, &cross_env.path))
+    {
+        // The cmake crate gives CMake the C compiler as the resource compiler
+        // on its command line, an entry of the cache. A variable alone covers
+        // it for the project, but the platform information of the compiler
+        // then never matches the cache, and CMake configures again without
+        // end: the entry is overwritten.
+        lines.push(format!(
+            "set(CMAKE_RC_COMPILER \"{}\" CACHE FILEPATH \"RC compiler\" FORCE)",
+            escape_cmake_value(&to_cmake_path(&path))
+        ));
+    }
 
     if let Some(root) = cross_env
         .sysroot

@@ -404,6 +404,21 @@ jobs:
           accept-license: true
           skip-cache: true
 
+      # A resource file of the executable: the cmake crate names the C
+      # compiler as the resource compiler of a target of Windows when no gcc
+      # is in its name, so the toolchain file has to name one
+      - name: Build the crate with a resource file
+        if: matrix.name == 'msvc' || matrix.name == 'windows-gnu' || matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir'
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cmake-rc
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
+          skip-cache: true
+
       - name: Build the crate with bindings generated at build time
         uses: ./
         with:
@@ -463,7 +478,7 @@ jobs:
         if: matrix.run
         shell: bash
         run: |
-          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake,hello-bindgen}; do
+          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake,hello-cmake-rc,hello-bindgen}; do
             for exe in "$dir"/target/*/release/*.exe; do
               "$exe"
             done
