@@ -1207,6 +1207,82 @@ mod tests {
         );
     }
 
+    // The tools CMake archives a library built with interprocedural
+    // optimization with, by name as the archiver and the indexer of the
+    // target are: CMake looks for llvm-ar and llvm-ranlib behind the prefix
+    // of the compiler, names the toolchain does not have, and takes LTO for
+    // unsupported without them. A target that names none leaves the search
+    // of CMake alone.
+    #[test]
+    fn test_the_toolchain_file_names_the_archivers_of_interprocedural_optimization() {
+        let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_cmake_compiler_ar("x86_64-w64-mingw32-ar");
+        env.set_cmake_compiler_ranlib("x86_64-w64-mingw32-ranlib");
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        for language in ["C", "CXX"] {
+            assert!(
+                rendered.contains(&format!(
+                    "set(CMAKE_{language}_COMPILER_AR \"x86_64-w64-mingw32-ar\")"
+                )),
+                "{rendered}"
+            );
+            assert!(
+                rendered.contains(&format!(
+                    "set(CMAKE_{language}_COMPILER_RANLIB \"x86_64-w64-mingw32-ranlib\")"
+                )),
+                "{rendered}"
+            );
+        }
+
+        let rendered = render_cmake_toolchain_file(target_config, &CrossEnv::new());
+        assert!(!rendered.contains("_COMPILER_AR"), "{rendered}");
+        assert!(!rendered.contains("_COMPILER_RANLIB"), "{rendered}");
+    }
+
+    // The variables are read for each language of the project. The test needs
+    // CMake; where it is not installed the test says nothing
+    #[test]
+    fn test_cmake_reads_the_archivers_of_interprocedural_optimization() {
+        let cmake = |arguments: &[String]| {
+            std::process::Command::new("cmake")
+                .args(arguments)
+                .output()
+                .expect("CMake starts")
+        };
+        if !cmake(&["--version".to_string()]).status.success() {
+            return;
+        }
+        let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_cmake_compiler_ar("/tool chains/clang/bin/x86_64-w64-mingw32-ar");
+        env.set_cmake_compiler_ranlib("/tool chains/clang/bin/x86_64-w64-mingw32-ranlib");
+        let mut content = render_cmake_toolchain_file(target_config, &env);
+        content.push_str(
+            "message(STATUS \"[${CMAKE_C_COMPILER_AR}][${CMAKE_CXX_COMPILER_AR}][${CMAKE_C_COMPILER_RANLIB}][${CMAKE_CXX_COMPILER_RANLIB}]\")\n",
+        );
+        let directory = std::env::temp_dir().join(format!(
+            "cargo-cross-toolchain-{}-archivers-read",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("toolchain.cmake");
+        std::fs::write(&file, content).unwrap();
+        let output = cmake(&["-P".to_string(), file.display().to_string()]);
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stderr}");
+        let ar = "/tool chains/clang/bin/x86_64-w64-mingw32-ar";
+        let ranlib = "/tool chains/clang/bin/x86_64-w64-mingw32-ranlib";
+        assert!(
+            stdout.contains(&format!("[{ar}][{ar}][{ranlib}][{ranlib}]")),
+            "{stdout}"
+        );
+    }
+
     #[test]
     fn test_render_cmake_toolchain_file_for_freebsd() {
         let mut env = CrossEnv::new();

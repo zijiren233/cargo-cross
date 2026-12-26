@@ -195,6 +195,29 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
             escape_cmake_value(&to_cmake_path(&path))
         ));
     }
+    // The variables are read for each language of the project
+    if let Some(path) = cross_env
+        .cmake_compiler_ar
+        .as_deref()
+        .map(|tool| resolve_tool_path(tool, &cross_env.path))
+    {
+        for language in ["C", "CXX"] {
+            push_cmake_set_path(&mut lines, &format!("CMAKE_{language}_COMPILER_AR"), &path);
+        }
+    }
+    if let Some(path) = cross_env
+        .cmake_compiler_ranlib
+        .as_deref()
+        .map(|tool| resolve_tool_path(tool, &cross_env.path))
+    {
+        for language in ["C", "CXX"] {
+            push_cmake_set_path(
+                &mut lines,
+                &format!("CMAKE_{language}_COMPILER_RANLIB"),
+                &path,
+            );
+        }
+    }
 
     if let Some(root) = cross_env
         .sysroot

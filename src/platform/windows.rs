@@ -275,6 +275,13 @@ async fn setup_gnullvm(
     // targets keeps its name, gets the options of rc and refuses them. The
     // toolchain names windres.
     env.set_cmake_rc_compiler(format!("{bin_prefix}-windres{exe_ext}"));
+    // A library built with interprocedural optimization is archived with the
+    // tools of these variables, which read bitcode. CMake looks for them as
+    // llvm-ar and llvm-ranlib behind the prefix of the compiler, names the
+    // toolchain does not have, and takes LTO for unsupported without them.
+    // The archiver and the indexer of the target are the LLVM tools.
+    env.set_cmake_compiler_ar(format!("{bin_prefix}-ar{exe_ext}"));
+    env.set_cmake_compiler_ranlib(format!("{bin_prefix}-ranlib{exe_ext}"));
 
     // Set COMPILER_PATH for cc crate
     let bin_dir = toolchain_dir.join("bin");

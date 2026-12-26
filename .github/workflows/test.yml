@@ -419,6 +419,23 @@ jobs:
           cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
+      # A library built with interprocedural optimization: CMake archives it
+      # with the tools of LLVM, which it finds behind the prefix of the
+      # compiler or takes from the toolchain file. The GCC of windows-gnu is
+      # left out: rustc links there with -fno-use-linker-plugin, which leaves
+      # the bitcode of the library unread
+      - name: Build the crate with a library built with interprocedural optimization
+        if: matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir'
+        uses: ./
+        with:
+          command: build
+          toolchain: nightly
+          working-directory: tests/fixtures/hello-cmake-lto
+          target: ${{ matrix.targets }}
+          accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
+          skip-cache: true
+
       - name: Build the crate with bindings generated at build time
         uses: ./
         with:
@@ -478,8 +495,10 @@ jobs:
         if: matrix.run
         shell: bash
         run: |
-          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake,hello-cmake-rc,hello-bindgen}; do
+          # the fixture of interprocedural optimization is not built for windows-gnu
+          for dir in tests/fixtures/{hello,hello-cc,hello-cpp,hello-cmake,hello-cmake-rc,hello-cmake-lto,hello-bindgen}; do
             for exe in "$dir"/target/*/release/*.exe; do
+              [ -e "$exe" ] || continue
               "$exe"
             done
           done

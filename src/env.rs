@@ -72,6 +72,12 @@ pub struct CrossEnv {
     pub cmake_cxx_flags: Vec<String>,
     /// The resource compiler of CMake for a target of Windows
     pub cmake_rc_compiler: Option<String>,
+    /// The archiver and the indexer of CMake for a library built with
+    /// interprocedural optimization: they have to read the bitcode of its
+    /// members, and CMake looks for them under names of LLVM behind the
+    /// prefix of the target, which a toolchain may not have
+    pub cmake_compiler_ar: Option<String>,
+    pub cmake_compiler_ranlib: Option<String>,
     /// Additional target-specific environment variables
     pub extra_env: HashMap<String, String>,
 }
@@ -205,6 +211,16 @@ impl CrossEnv {
     /// Set the resource compiler of CMake
     pub fn set_cmake_rc_compiler(&mut self, compiler: impl Into<String>) {
         self.cmake_rc_compiler = Some(compiler.into());
+    }
+
+    /// Set the archiver of CMake for interprocedural optimization
+    pub fn set_cmake_compiler_ar(&mut self, ar: impl Into<String>) {
+        self.cmake_compiler_ar = Some(ar.into());
+    }
+
+    /// Set the indexer of CMake for interprocedural optimization
+    pub fn set_cmake_compiler_ranlib(&mut self, ranlib: impl Into<String>) {
+        self.cmake_compiler_ranlib = Some(ranlib.into());
     }
 
     /// Set build-std crates
