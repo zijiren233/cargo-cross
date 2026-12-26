@@ -1030,11 +1030,17 @@ mod tests {
         assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY \"ONLY\")"));
         assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE \"ONLY\")"));
         assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE \"ONLY\")"));
-        // The root the user names joins the roots, from the environment and
-        // from the command line of CMake alike
-        assert!(rendered.contains(
-            r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH}")"#
-        ));
+        // The prefix the user names joins the roots, from the command line
+        // of CMake and from its environment alike. The list of the environment
+        // becomes a list of CMake first: a list of paths separated by colons
+        // is not one, `.../out:` would be a root that does not exist
+        assert!(rendered.contains(concat!(
+            r#"file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}" _cargo_cross_prefixes)"#,
+            "\n",
+            r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};${_cargo_cross_prefixes}")"#,
+            "\n",
+            "unset(_cargo_cross_prefixes)",
+        )));
         assert!(!rendered.contains("CMAKE_TRY_COMPILE_TARGET_TYPE"));
     }
 
