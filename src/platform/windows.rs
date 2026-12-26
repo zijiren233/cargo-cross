@@ -11,7 +11,7 @@ use crate::platform::{
     setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner, to_cmake_path,
 };
 use crate::runner;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Setup Windows cross-compilation environment
 ///
@@ -125,6 +125,24 @@ async fn setup_msvc(
     // bindgen has to find the same headers
     env.set_bindgen_args(rust_target, flags.join(" "));
 
+    // So has the resource compiler. llvm-rc takes the directories neither
+    // from CFLAGS nor from the arguments a build script gives clang: it reads
+    // INCLUDE, and winresource passes it the manifest directory alone. A
+    // build script that reads RCFLAGS gets the directories there too.
+    let include_dirs: Vec<PathBuf> = SDK_INCLUDES
+        .iter()
+        .map(|include| splat.join(include))
+        .collect();
+    env.set_default_env("INCLUDE", join_env_paths(&include_dirs));
+    env.set_default_env(
+        "RCFLAGS",
+        include_dirs
+            .iter()
+            .map(|dir| format!("/I{}", dir.display()))
+            .collect::<Vec<_>>()
+            .join(" "),
+    );
+
     // The C++ runtime is the one of the CRT
     env.set_env(
         format!("CXXSTDLIB_{}", rust_target.replace('-', "_")),
@@ -174,28 +192,40 @@ async fn setup_msvc(
     Ok(env)
 }
 
+/// The directories of the headers in a splat of the SDK: clang-cl, bindgen
+/// and the resource compiler all need them
+const SDK_INCLUDES: [&str; 4] = [
+    "crt/include",
+    "sdk/include/ucrt",
+    "sdk/include/um",
+    "sdk/include/shared",
+];
+
 /// The headers of the CRT and of the SDK as flags for both drivers of clang:
 /// clang-cl, which the cc crate runs, and clang, which some build scripts
 /// choose for aarch64-pc-windows-msvc as ring does. `/imsvc` and `-isystem`
 /// are each understood by one driver only, `-Xclang` by both
 fn include_flags(splat: &Path) -> Vec<String> {
-    [
-        "crt/include",
-        "sdk/include/ucrt",
-        "sdk/include/um",
-        "sdk/include/shared",
-    ]
-    .into_iter()
-    .flat_map(|include| {
-        [
-            "-Xclang",
-            "-internal-isystem",
-            "-Xclang",
-            quoted(&splat.join(include)).as_str(),
-        ]
-        .map(String::from)
-    })
-    .collect()
+    SDK_INCLUDES
+        .into_iter()
+        .flat_map(|include| {
+            [
+                "-Xclang",
+                "-internal-isystem",
+                "-Xclang",
+                quoted(&splat.join(include)).as_str(),
+            ]
+            .map(String::from)
+        })
+        .collect()
+}
+
+/// The directories separated the way the INCLUDE of Windows is written
+fn join_env_paths(dirs: &[PathBuf]) -> String {
+    dirs.iter()
+        .map(|dir| dir.display().to_string())
+        .collect::<Vec<_>>()
+        .join(";")
 }
 
 /// The path as an argument of clang, in quotes when it has a space
