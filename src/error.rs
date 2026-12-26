@@ -35,6 +35,12 @@ pub enum CrossError {
     #[error("Unsupported FreeBSD version '{version}'\nSupported versions: {supported}")]
     UnsupportedFreebsdVersion { version: String, supported: String },
 
+    #[error(
+        "FreeBSD 15 has no 32-bit PowerPC any more: the toolchain of powerpc-unknown-freebsd is built for FreeBSD 13 and 14 alone\n\
+         Pass --freebsd-version 13 or 14, or build for powerpc64-unknown-freebsd"
+    )]
+    FreeBSD15WithoutPowerpc,
+
     #[error("Download failed: {0}")]
     DownloadFailed(String),
 

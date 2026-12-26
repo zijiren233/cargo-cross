@@ -2501,6 +2501,18 @@ fn validate_versions(args: &Args) -> Result<()> {
         });
     }
 
+    // FreeBSD 15 retired the 32-bit PowerPC platform, and cross-make builds
+    // the toolchain of that target for FreeBSD 13 and 14 alone: said here
+    // rather than as a download that ends in a 404
+    if args.freebsd_version == "15"
+        && args
+            .targets
+            .iter()
+            .any(|target| target == "powerpc-unknown-freebsd")
+    {
+        return Err(CrossError::FreeBSD15WithoutPowerpc);
+    }
+
     Ok(())
 }
 
@@ -2719,6 +2731,40 @@ mod tests {
     fn test_reject_test_specific_flags_for_build() {
         let error = parse(&["cargo-cross", "build", "--no-run"]).unwrap_err();
         assert!(error.to_string().contains("test and bench"));
+    }
+
+    #[test]
+    fn test_freebsd_15_has_no_32_bit_powerpc() {
+        let error = parse(&[
+            "cargo-cross",
+            "build",
+            "--target",
+            "powerpc-unknown-freebsd",
+            "--freebsd-version",
+            "15",
+        ])
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("FreeBSD 15 has no 32-bit PowerPC"));
+
+        // The versions before, and the 64-bit PowerPC targets of every version
+        let ok = |target: &str, version: &str| {
+            parse(&[
+                "cargo-cross",
+                "build",
+                "--target",
+                target,
+                "--freebsd-version",
+                version,
+            ])
+            .is_ok()
+        };
+        assert!(ok("powerpc-unknown-freebsd", "13"));
+        assert!(ok("powerpc-unknown-freebsd", "14"));
+        assert!(ok("powerpc64-unknown-freebsd", "15"));
+        assert!(ok("powerpc64le-unknown-freebsd", "15"));
+        assert!(ok("x86_64-unknown-linux-musl", "15"));
     }
 
     #[test]
