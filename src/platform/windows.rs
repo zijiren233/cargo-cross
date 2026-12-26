@@ -293,6 +293,19 @@ async fn setup_gnullvm(
         ],
     );
 
+    // The configuration of the target names the directories of libc++. On a
+    // host of Windows the cc crate gives the driver the target as rustc spells
+    // it, x86_64-pc-windows-gnu, after the one of the name, and the driver
+    // then looks for the configuration file of that target, which the
+    // toolchain has under the name of mingw alone: the directories come from
+    // the flags there. On the other hosts the cc crate leaves the target to
+    // the name of the compiler, and the driver finds the file.
+    if host.is_windows() {
+        for flag in libcxx_include_flags(&toolchain_dir, arch) {
+            env.add_cxxflag(flag);
+        }
+    }
+
     // Set CROSS_COMPILE prefix for cc crate and other build systems
     setup_cross_compile_prefix(&mut env, &bin_prefix);
 
@@ -316,6 +329,26 @@ async fn setup_gnullvm(
     ));
 
     Ok(env)
+}
+
+/// The headers of libc++ as flags of the driver of a target of Windows LLVM:
+/// the ones of the target, with its configuration, before the ones of every
+/// target, as the configuration file of the toolchain names them. The
+/// directories stand under the name clang normalizes the triple of mingw to.
+fn libcxx_include_flags(toolchain_dir: &Path, arch: Arch) -> Vec<String> {
+    let include = toolchain_dir.join("clang").join("include");
+    let mut flags = vec!["-stdlib=libc++".to_string()];
+    for directory in [
+        include
+            .join(format!("{}-w64-windows-gnu", arch.as_str()))
+            .join("c++")
+            .join("v1"),
+        include.join("c++").join("v1"),
+    ] {
+        flags.push("-isystem".to_string());
+        flags.push(to_cmake_path(&directory));
+    }
+    flags
 }
 
 /// Setup MinGW-w64 toolchain for GNU targets
@@ -435,6 +468,26 @@ mod tests {
                 "-Xclang",
                 dir("sdk/include/shared").as_str(),
             ]
+        );
+    }
+
+    #[test]
+    fn test_the_flags_of_libcxx_name_the_directories_of_the_target_first() {
+        let toolchain = Path::new("/cross-compilers/clang");
+        assert_eq!(
+            libcxx_include_flags(toolchain, Arch::X86_64),
+            [
+                "-stdlib=libc++",
+                "-isystem",
+                "/cross-compilers/clang/clang/include/x86_64-w64-windows-gnu/c++/v1",
+                "-isystem",
+                "/cross-compilers/clang/clang/include/c++/v1",
+            ]
+        );
+        let of_arm = libcxx_include_flags(toolchain, Arch::Aarch64);
+        assert_eq!(
+            of_arm[2],
+            "/cross-compilers/clang/clang/include/aarch64-w64-windows-gnu/c++/v1"
         );
     }
 }
