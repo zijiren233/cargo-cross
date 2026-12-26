@@ -776,6 +776,11 @@ Requires nightly and implies --build-std. Stack traces will not be available."
     )]
     pub panic_immediate_abort: bool,
 
+    /// Do not strip the binaries: cargo strips the debug info of a build of
+    /// the release profile by default
+    #[arg(long, env = "NO_STRIP", help_heading = "Build Options")]
+    pub no_strip: bool,
+
     /// Debug formatting mode (full, shallow, none) - requires nightly
     #[arg(long, value_name = "MODE", hide = true, help_heading = "Build Options")]
     pub fmt_debug: Option<String>,

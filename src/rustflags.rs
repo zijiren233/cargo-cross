@@ -102,6 +102,9 @@ fn added_by_cargo_cross(args: &Args, cross_env: &CrossEnv) -> Vec<String> {
     if let Some(location_detail) = &args.location_detail {
         flags.push(format!("-Zlocation-detail={location_detail}"));
     }
+    if args.no_strip {
+        flags.extend(["-C", "strip=none"].map(String::from));
+    }
     for flag in &args.rustflags {
         flags.extend(split(OsStr::new(flag), ' '));
     }
@@ -517,6 +520,31 @@ rustflags = [\"--cfg\", \"musl\"]
         .iter()
         .map(|flag| flag.to_string())
         .collect();
+        assert_eq!(
+            resolve(
+                TARGET,
+                &args,
+                &cross_env(),
+                true,
+                project.path(),
+                HOST,
+                &vars
+            )
+            .unwrap(),
+            Rustflags::Target(expected)
+        );
+    }
+
+    #[test]
+    fn test_no_strip_keeps_the_symbols_that_a_release_build_loses_otherwise() {
+        let mut args = args();
+        args.no_strip = true;
+        let (project, vars) = project_with("");
+        let expected = [ADDED.as_slice(), &["-C", "strip=none"]]
+            .concat()
+            .iter()
+            .map(|flag| flag.to_string())
+            .collect();
         assert_eq!(
             resolve(
                 TARGET,
