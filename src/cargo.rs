@@ -998,6 +998,75 @@ mod tests {
         assert!(!rendered.contains("_cargo_cross_flags"));
     }
 
+    // A path of Windows has backslashes. In the source of a file of CMake a
+    // backslash starts an escape sequence, and `\U` the one of a character of
+    // Unicode: written as it is, the line made the toolchain file one CMake
+    // refuses to read.
+    #[test]
+    fn test_the_toolchain_file_doubles_the_backslashes_of_a_path_of_windows() {
+        let target_config = get_target_config("x86_64-pc-windows-msvc").unwrap();
+        let include = r"C:\tool chains\msvc-sdk\splat\crt\include";
+        let mut env = CrossEnv::new();
+        env.set_cc("clang-cl");
+        env.add_cflag("--target=x86_64-pc-windows-msvc");
+        env.add_cflag("-Xclang");
+        env.add_cflag(include);
+
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        assert!(rendered.contains(
+            r##"string(REPLACE " C:\\tool chains\\msvc-sdk\\splat\\crt\\include" " \"C:\\tool chains\\msvc-sdk\\splat\\crt\\include\"" _cargo_cross_flags "${_cargo_cross_flags}")"##
+        ));
+    }
+
+    // The test needs CMake; where it is not installed the test says nothing
+    #[test]
+    fn test_cmake_reads_the_toolchain_file_of_a_host_of_windows() {
+        let cmake = |arguments: &[String]| {
+            std::process::Command::new("cmake")
+                .args(arguments)
+                .output()
+                .expect("CMake starts")
+        };
+        if !cmake(&["--version".to_string()]).status.success() {
+            return;
+        }
+        let target_config = get_target_config("x86_64-pc-windows-msvc").unwrap();
+        let include = r"C:\tool chains\msvc-sdk\splat\crt\include";
+        let mut env = CrossEnv::new();
+        env.set_cc("clang-cl");
+        env.add_cflag("--target=x86_64-pc-windows-msvc");
+        env.add_cflag("-Xclang");
+        env.add_cflag(include);
+        let mut content = render_cmake_toolchain_file(target_config, &env);
+        content.push_str("message(STATUS \"[${CMAKE_C_FLAGS}]\")\n");
+        let directory = std::env::temp_dir().join(format!(
+            "cargo-cross-toolchain-{}-windows-path",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("toolchain.cmake");
+        std::fs::write(&file, content).unwrap();
+
+        // The flags as the cmake crate hands them over: joined by spaces
+        let output = cmake(&[
+            format!("-DCMAKE_C_FLAGS=--target=x86_64-pc-windows-msvc -Xclang {include}"),
+            "-P".to_string(),
+            file.display().to_string(),
+        ]);
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stderr}");
+        assert!(
+            stdout.contains(&format!(
+                "[--target=x86_64-pc-windows-msvc -Xclang \"{include}\"]"
+            )),
+            "{stdout}"
+        );
+    }
+
     #[test]
     fn test_render_cmake_toolchain_file_for_freebsd() {
         let mut env = CrossEnv::new();

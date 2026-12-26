@@ -365,8 +365,12 @@ fn push_cmake_set_path(lines: &mut Vec<String>, key: &str, value: &Path) {
     push_cmake_set(lines, key, &to_cmake_path(value));
 }
 
+/// The value as CMake reads it back from a quoted argument: a backslash
+/// starts an escape sequence in the source of a file, as `\n` a line break
+/// and `\U` a Unicode character, so the ones a path of Windows has are
+/// doubled, and a double quote is escaped alike.
 fn escape_cmake_value(value: &str) -> String {
-    value.replace('"', "\\\"")
+    value.replace('\\', "\\\\").replace('"', "\\\"")
 }
 
 /// The lines of a toolchain file that put the arguments of `flags` with a
