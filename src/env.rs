@@ -759,6 +759,28 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
+    // Only on a host of Windows does a directory come with backslashes; a
+    // backslash is an escape to bindgen, which splits the line as a shell does
+    #[cfg(windows)]
+    #[test]
+    fn test_the_directories_of_bindgen_are_written_with_forward_slashes_on_windows() {
+        let root = std::env::temp_dir();
+        let prefix = "x86_64-w64-mingw32";
+        let sysroot_include = root.join(prefix).join("include");
+        std::fs::create_dir_all(&sysroot_include).unwrap();
+
+        let mut env = CrossEnv::new();
+        setup_sysroot_env(&mut env, &root, prefix, "x86_64-pc-windows-gnu");
+        let _ = std::fs::remove_dir_all(root.join(prefix));
+
+        let args = env
+            .extra_env
+            .get("BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_gnu")
+            .unwrap();
+        assert!(args.contains("/"), "{args}");
+        assert!(!args.contains('\\'), "{args}");
+    }
+
     #[test]
     fn test_flags_with_a_space_in_them_are_quoted_when_the_cc_crate_reads_the_shell_way() {
         let target = "testflags-unknown-linux-gnu";
