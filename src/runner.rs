@@ -181,18 +181,17 @@ pub async fn setup_qemu_runner(
     // Add QEMU directory to PATH
     env.add_path(&qemu_dir);
 
-    // Set runner using command name (relies on PATH), with the root of the
-    // files of the target and the libraries of the target first
+    // Set the runner as its words: the program, found on the PATH, and the
+    // root of the files of the target with the libraries of the target first
     let root = qemu_root_of(compiler_dir, bin_prefix).await;
-    let mut command = String::new();
+    let mut words = vec![qemu_binary.to_string()];
     if let Some(root) = &root {
-        command.push_str(&format!(
-            " -L {} -E LD_LIBRARY_PATH={}",
-            root.display(),
-            library_path(root, root)
-        ));
+        words.push("-L".to_string());
+        words.push(root.display().to_string());
+        words.push("-E".to_string());
+        words.push(format!("LD_LIBRARY_PATH={}", library_path(root, root)));
     }
-    env.set_runner(format!("{qemu_binary}{command}"));
+    env.set_runner(words);
 
     color::log_success(&format!(
         "Configured QEMU runner: {} for {}",
@@ -367,7 +366,7 @@ docker exec "$CONTAINER_ID" /usr/bin/$QEMU_BINARY $QEMU_OPTIONS /tmp/$BINARY_NAM
         fs::set_permissions(&runner_script, perms).await?;
     }
 
-    env.set_runner(runner_script.display().to_string());
+    env.set_runner([runner_script.display().to_string()]);
 
     color::log_success(&format!(
         "Configured Docker QEMU runner: {} for {} (image: {})",
@@ -431,7 +430,7 @@ pub fn setup_wine_runner(
     }
     // Wine reports every call of the system otherwise
     env.set_default_env("WINEDEBUG", "-all");
-    env.set_runner("wine");
+    env.set_runner(["wine"]);
     color::log_success(&format!(
         "Configured Wine runner for {}",
         color::yellow(rust_target)
@@ -464,7 +463,7 @@ pub fn setup_rosetta_runner(
         return;
     }
 
-    env.set_runner("arch -x86_64");
+    env.set_runner(["arch", "-x86_64"]);
     color::log_success(&format!(
         "Configured Rosetta runner for {}",
         color::yellow(rust_target)
@@ -601,7 +600,11 @@ mod tests {
                 assert!(env.runner.is_none(), "{arch:?}");
                 assert!(!env.extra_env.contains_key("WINEDEBUG"));
             } else if which::which("wine").is_ok() {
-                assert_eq!(env.runner.as_deref(), Some("wine"), "{arch:?}");
+                assert_eq!(
+                    env.runner.as_deref(),
+                    Some(["wine"].map(String::from).as_slice()),
+                    "{arch:?}"
+                );
                 assert_eq!(env.extra_env.get("WINEDEBUG"), Some(&"-all".to_string()));
             }
         }

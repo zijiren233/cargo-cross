@@ -33,8 +33,20 @@ pub async fn execute_cargo(
     let rustflags = resolve_rustflags(target, args, cross_env, host, passed)?;
     let config = rustflags.apply_env(target, &mut build_env);
 
+    // The runner too goes through the configuration when one of its words
+    // has a space in it; then its variable stays out of the environment
+    let runner_config = cross_env.runner_config(target);
+
     // Build cargo command
-    let mut cmd = build_cargo_command(target, args, cross_env, skip_target_arg, config.as_deref());
+    let mut cmd = build_cargo_command(
+        target,
+        args,
+        cross_env,
+        skip_target_arg,
+        [config.as_deref(), runner_config.as_deref()]
+            .into_iter()
+            .flatten(),
+    );
     if config.is_some() {
         // The value of the variable is part of the entry of the configuration
         cmd.env_remove(rustflags::target_var(target, "RUSTFLAGS"));
@@ -294,14 +306,15 @@ fn add_compiler_flags_env(env: &mut HashMap<String, String>, args: &Args, target
     }
 }
 
-/// Build the cargo command with all arguments; `config` is a `--config`
-/// argument cargo-cross adds next to those of the user
+/// Build the cargo command with all arguments; `configs` are the `--config`
+/// arguments cargo-cross adds next to those of the user: the rustflags of the
+/// target and its runner, each when it cannot travel as a variable
 fn build_cargo_command(
     target: &str,
     args: &Args,
     cross_env: &CrossEnv,
     skip_target_arg: bool,
-    config: Option<&str>,
+    configs: impl IntoIterator<Item = impl AsRef<str>>,
 ) -> TokioCommand {
     let mut cmd = TokioCommand::new("cargo");
 
@@ -327,8 +340,8 @@ fn build_cargo_command(
     for config in &args.cargo_config {
         cmd.arg("--config").arg(config);
     }
-    if let Some(config) = config {
-        cmd.arg("--config").arg(config);
+    for config in configs {
+        cmd.arg("--config").arg(config.as_ref());
     }
 
     // Target (skip for host-tuple builds)
@@ -724,7 +737,7 @@ mod tests {
             &args,
             &CrossEnv::new(),
             true,
-            None,
+            std::iter::empty::<&str>(),
         );
         format_command_from_cmd(&command)
     }

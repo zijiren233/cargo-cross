@@ -33,8 +33,9 @@ pub struct CrossEnv {
     pub ranlib: Option<String>,
     /// Target linker (for Cargo)
     pub linker: Option<String>,
-    /// Target runner (for test/run commands)
-    pub runner: Option<String>,
+    /// Target runner (for test/run commands), the program and its arguments,
+    /// one word per entry
+    pub runner: Option<Vec<String>>,
     /// Additional paths to prepend to PATH
     pub path: Vec<PathBuf>,
     /// Rustflags for the target, one flag per entry
@@ -107,9 +108,22 @@ impl CrossEnv {
         self.linker = Some(linker.into());
     }
 
-    /// Set runner
-    pub fn set_runner(&mut self, runner: impl Into<String>) {
-        self.runner = Some(runner.into());
+    /// Set the runner: the program and its arguments, one per entry
+    pub fn set_runner(&mut self, runner: impl IntoIterator<Item = impl Into<String>>) {
+        self.runner = Some(runner.into_iter().map(Into::into).collect());
+    }
+
+    /// Set the runner from the value of its variable, as the user wrote it:
+    /// the program and its arguments separated by spaces, the way cargo
+    /// reads that variable
+    pub fn set_runner_from_value(&mut self, runner: impl AsRef<str>) {
+        self.set_runner(
+            runner
+                .as_ref()
+                .split_whitespace()
+                .map(String::from)
+                .collect::<Vec<_>>(),
+        );
     }
 
     /// Add path to PATH
@@ -259,11 +273,14 @@ impl CrossEnv {
         }
 
         // Set runner (Cargo uses uppercase); a runner the user set for the
-        // target in the environment stays
+        // target in the environment stays. A runner with a space in one of
+        // its words does not travel that way, cargo splits the variable on
+        // spaces: it goes through the configuration instead, see
+        // `runner_config`
         if let Some(ref runner) = self.runner {
             let key = format!("CARGO_TARGET_{target_upper}_RUNNER");
-            if std::env::var_os(&key).is_none() {
-                env.insert(key, runner.clone());
+            if std::env::var_os(&key).is_none() && !runner_has_space(runner) {
+                env.insert(key, runner.join(" "));
             }
         }
 
@@ -333,6 +350,40 @@ impl CrossEnv {
 
         env
     }
+
+    /// The runner as an entry of the cargo configuration, when it cannot
+    /// travel as the variable of the environment: cargo splits that on
+    /// spaces and has no way to quote a word, so a program or an argument
+    /// with a space in it has to be given as the array the configuration
+    /// takes. Nothing when the runner fits the variable, or when the user
+    /// set a runner for the target in the environment.
+    #[must_use]
+    pub fn runner_config(&self, target: &str) -> Option<String> {
+        let runner = self.runner.as_ref()?;
+        if !runner_has_space(runner) {
+            return None;
+        }
+        let key = format!(
+            "CARGO_TARGET_{}_RUNNER",
+            target.to_uppercase().replace('-', "_")
+        );
+        if std::env::var_os(&key).is_some() {
+            return None;
+        }
+        let name = toml::Value::String(crate::config::target_name_for_env(target).to_string());
+        let words = toml::Value::Array(
+            runner
+                .iter()
+                .map(|word| toml::Value::String(word.clone()))
+                .collect(),
+        );
+        Some(format!("target.{name}.runner={words}"))
+    }
+}
+
+/// Whether a word of the runner has a space in it
+fn runner_has_space(runner: &[String]) -> bool {
+    runner.iter().any(|word| word.contains(' '))
 }
 
 /// Set GCC library search paths for rustc
@@ -646,14 +697,60 @@ mod tests {
         let key = "CARGO_TARGET_TESTRUNNER_UNKNOWN_LINUX_GNU_RUNNER";
         let target = "testrunner-unknown-linux-gnu";
         let mut env = CrossEnv::new();
-        env.set_runner("wine");
+        env.set_runner(["wine"]);
         let vars = env.build_env(target, &HostPlatform::detect());
         assert_eq!(vars.get(key), Some(&"wine".to_string()));
+        // A runner that fits the variable needs no entry of the configuration
+        assert_eq!(env.runner_config(target), None);
 
         std::env::set_var(key, "my-runner");
         let vars = env.build_env(target, &HostPlatform::detect());
+        let config = env.runner_config(target);
         std::env::remove_var(key);
         assert!(!vars.contains_key(key));
+        assert_eq!(config, None);
+    }
+
+    #[test]
+    fn test_a_runner_with_a_space_in_it_goes_through_the_configuration() {
+        let key = "CARGO_TARGET_TESTRUNNER_UNKNOWN_LINUX_GNU_RUNNER";
+        let target = "testrunner-unknown-linux-gnu";
+        let mut env = CrossEnv::new();
+        // A program under a directory with a space in its name, and an
+        // argument with one
+        env.set_runner(["/tmp/tool chains/run it.sh", "-L", "/tmp/tool chains/root"]);
+        let vars = env.build_env(target, &HostPlatform::detect());
+        // The variable would be split on the spaces by cargo
+        assert!(!vars.contains_key(key));
+        let config = env.runner_config(target).unwrap();
+        let entry: toml::Value = toml::from_str(&config).unwrap();
+        let expected: toml::Value = toml::from_str(
+            r#"
+target.testrunner-unknown-linux-gnu.runner = ["/tmp/tool chains/run it.sh", "-L", "/tmp/tool chains/root"]
+"#,
+        )
+        .unwrap();
+        assert_eq!(entry, expected);
+    }
+
+    #[test]
+    fn test_the_runner_from_a_value_is_split_the_way_cargo_splits_it() {
+        let mut env = CrossEnv::new();
+        env.set_runner_from_value("qemu-x86_64  -L /root  -E LD_LIBRARY_PATH=/root/lib");
+        assert_eq!(
+            env.runner.as_deref(),
+            Some(
+                [
+                    "qemu-x86_64",
+                    "-L",
+                    "/root",
+                    "-E",
+                    "LD_LIBRARY_PATH=/root/lib"
+                ]
+                .map(String::from)
+                .as_slice()
+            )
+        );
     }
 
     #[test]

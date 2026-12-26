@@ -521,7 +521,7 @@ fn check_preconfigured_env(
             env.set_linker(&linker);
         }
         if let Some(runner) = get_env(&runner_var) {
-            env.set_runner(&runner);
+            env.set_runner_from_value(&runner);
         }
         return Some(env);
     }
@@ -549,7 +549,7 @@ fn check_preconfigured_env(
 
         // RUNNER support
         if let Some(runner) = get_env("RUNNER") {
-            env.set_runner(&runner);
+            env.set_runner_from_value(&runner);
         }
 
         return Some(env);
