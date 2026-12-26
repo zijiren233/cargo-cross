@@ -241,9 +241,17 @@ impl CrossEnv {
         self.extra_env.insert(key, line);
     }
 
-    /// Build environment variables for a target
+    /// Build environment variables for a target. `shell_escaped_flags` says
+    /// whether the cc crate reads the flags the way a shell does, see
+    /// `CC_SHELL_ESCAPED_FLAGS`: then a flag with a space in it goes in
+    /// quotes.
     #[must_use]
-    pub fn build_env(&self, target: &str, host: &HostPlatform) -> HashMap<String, String> {
+    pub fn build_env(
+        &self,
+        target: &str,
+        host: &HostPlatform,
+        shell_escaped_flags: bool,
+    ) -> HashMap<String, String> {
         let mut env = HashMap::new();
 
         // Target name variants for environment variables
@@ -328,19 +336,29 @@ impl CrossEnv {
             }
         }
 
-        // Set CFLAGS/CXXFLAGS/LDFLAGS
+        // Set CFLAGS/CXXFLAGS/LDFLAGS. The cc crate splits a line of flags on
+        // whitespace, unless CC_SHELL_ESCAPED_FLAGS is set: then it reads it
+        // the way a shell does, the one way a path with a space in it gets
+        // through. The other way round a backslash is kept as it is
+        let join = |flags: &[String]| {
+            if shell_escaped_flags {
+                shell_join(flags)
+            } else {
+                flags.join(" ")
+            }
+        };
         if !self.cflags.is_empty() {
-            let flags = self.cflags.join(" ");
+            let flags = join(&self.cflags);
             env.insert(format!("CFLAGS_{target_lower}"), flags.clone());
             env.insert("CFLAGS".to_string(), flags);
         }
         if !self.cxxflags.is_empty() {
-            let flags = self.cxxflags.join(" ");
+            let flags = join(&self.cxxflags);
             env.insert(format!("CXXFLAGS_{target_lower}"), flags.clone());
             env.insert("CXXFLAGS".to_string(), flags);
         }
         if !self.ldflags.is_empty() {
-            let flags = self.ldflags.join(" ");
+            let flags = join(&self.ldflags);
             env.insert(format!("LDFLAGS_{target_lower}"), flags.clone());
             env.insert("LDFLAGS".to_string(), flags);
         }
@@ -649,7 +667,7 @@ mod tests {
         env.set_linker("aarch64-linux-gnu-gcc");
 
         let host = HostPlatform::detect();
-        let vars = env.build_env("aarch64-unknown-linux-gnu", &host);
+        let vars = env.build_env("aarch64-unknown-linux-gnu", &host, false);
 
         assert_eq!(
             vars.get("CC_aarch64_unknown_linux_gnu"),
@@ -739,6 +757,48 @@ mod tests {
     }
 
     #[test]
+    fn test_flags_with_a_space_in_them_are_quoted_when_the_cc_crate_reads_the_shell_way() {
+        let target = "testflags-unknown-linux-gnu";
+        let suffix = "testflags_unknown_linux_gnu";
+        let include = "/tmp/tool chains/msvc-sdk/splat/crt/include";
+        let mut env = CrossEnv::new();
+        env.add_cflag("--target=x86_64-pc-windows-msvc");
+        env.add_cflag(include);
+        env.add_cxxflag(include);
+        env.add_ldflag("-fuse-ld=/tmp/tool chains/ld");
+
+        // The way the cc crate reads them with CC_SHELL_ESCAPED_FLAGS set
+        let vars = env.build_env(target, &HostPlatform::detect(), true);
+        let split = |key: &str| shlex::split(&vars[key]).unwrap_or_default();
+        assert_eq!(
+            split(&format!("CFLAGS_{suffix}")),
+            ["--target=x86_64-pc-windows-msvc", include].map(String::from)
+        );
+        assert_eq!(
+            split("CFLAGS"),
+            ["--target=x86_64-pc-windows-msvc", include].map(String::from)
+        );
+        assert_eq!(
+            split(&format!("CXXFLAGS_{suffix}")),
+            [include].map(String::from)
+        );
+        assert_eq!(split("CXXFLAGS"), [include].map(String::from));
+        assert_eq!(
+            split("LDFLAGS"),
+            ["-fuse-ld=/tmp/tool chains/ld"].map(String::from)
+        );
+
+        // The way it reads them without: a line split on whitespace, in which
+        // the path is cut in two
+        let vars = env.build_env(target, &HostPlatform::detect(), false);
+        assert_eq!(
+            vars[&format!("CFLAGS_{suffix}")],
+            "--target=x86_64-pc-windows-msvc /tmp/tool chains/msvc-sdk/splat/crt/include"
+        );
+        assert_eq!(vars["CFLAGS"], vars[&format!("CFLAGS_{suffix}")]);
+    }
+
+    #[test]
     fn test_bindgen_splits_the_line_into_the_arguments_they_were() {
         // A directory with a space in its name, and one as Windows writes it
         let args = [
@@ -810,13 +870,13 @@ mod tests {
         let target = "testrunner-unknown-linux-gnu";
         let mut env = CrossEnv::new();
         env.set_runner(["wine"]);
-        let vars = env.build_env(target, &HostPlatform::detect());
+        let vars = env.build_env(target, &HostPlatform::detect(), false);
         assert_eq!(vars.get(key), Some(&"wine".to_string()));
         // A runner that fits the variable needs no entry of the configuration
         assert_eq!(env.runner_config(target), None);
 
         std::env::set_var(key, "my-runner");
-        let vars = env.build_env(target, &HostPlatform::detect());
+        let vars = env.build_env(target, &HostPlatform::detect(), false);
         let config = env.runner_config(target);
         std::env::remove_var(key);
         assert!(!vars.contains_key(key));
@@ -831,7 +891,7 @@ mod tests {
         // A program under a directory with a space in its name, and an
         // argument with one
         env.set_runner(["/tmp/tool chains/run it.sh", "-L", "/tmp/tool chains/root"]);
-        let vars = env.build_env(target, &HostPlatform::detect());
+        let vars = env.build_env(target, &HostPlatform::detect(), false);
         // The variable would be split on the spaces by cargo
         assert!(!vars.contains_key(key));
         let config = env.runner_config(target).unwrap();

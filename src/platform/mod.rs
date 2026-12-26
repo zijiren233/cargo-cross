@@ -228,6 +228,14 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
         ));
     }
 
+    // A build script hands the arguments of the cc crate to CMake joined by
+    // spaces, as the cmake crate joins them, which splits an argument with a
+    // space in it: the directory of the SDK when the one of the toolchains
+    // has a space in its name. Such an argument is put in quotes here, where
+    // it is not in quotes already, as the environment gives it
+    quote_arguments_with_a_space(&mut lines, "CMAKE_C_FLAGS", &cross_env.cflags);
+    quote_arguments_with_a_space(&mut lines, "CMAKE_CXX_FLAGS", &cross_env.cxxflags);
+
     // The flags of the linkers join the flags there already: the tests of the
     // compiler link a program before any target of the project does
     if !cross_env.cmake_link_flags.is_empty() {
@@ -339,6 +347,28 @@ fn push_cmake_set_path(lines: &mut Vec<String>, key: &str, value: &Path) {
 
 fn escape_cmake_value(value: &str) -> String {
     value.replace('"', "\\\"")
+}
+
+/// The lines of a toolchain file that put the arguments of `flags` with a
+/// space in them in quotes wherever they stand in the flags of CMake's
+/// variable `variable` on their own, unquoted. An argument is looked for
+/// behind a space, so one that is in quotes already, after a quote, is left
+/// as it is, and the file can be read again, as the test of the compiler
+/// does.
+fn quote_arguments_with_a_space(lines: &mut Vec<String>, variable: &str, flags: &[String]) {
+    let split: Vec<&String> = flags.iter().filter(|flag| flag.contains(' ')).collect();
+    if split.is_empty() {
+        return;
+    }
+    let temporary = "_cargo_cross_flags";
+    lines.push(format!("set({temporary} \" ${{{variable}}}\")"));
+    for flag in split {
+        lines.push(format!(
+            "string(REPLACE \" {flag}\" \" \\\"{flag}\\\"\" {temporary} \"${{{temporary}}}\")",
+            flag = escape_cmake_value(flag)
+        ));
+    }
+    lines.push(format!("string(STRIP \"${{{temporary}}}\" {variable})"));
 }
 
 fn resolve_tool_path(tool: &str, extra_path: &[PathBuf]) -> PathBuf {

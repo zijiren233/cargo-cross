@@ -84,7 +84,8 @@ pub fn build_cargo_env(
     skip_target_arg: bool,
 ) -> Result<HashMap<String, String>> {
     let target_lower = target_name_for_env(target).replace('-', "_");
-    let mut env = cross_env.build_env(target, host);
+    let shell_escaped = shell_escaped_flags(args, cross_env);
+    let mut env = cross_env.build_env(target, host, shell_escaped);
 
     maybe_add_cmake_toolchain_env(&mut env, target, args, cross_env, host, skip_target_arg)?;
 
@@ -98,7 +99,7 @@ pub fn build_cargo_env(
     add_wrapper_env(&mut env, args);
 
     // Add CC crate environment
-    add_cc_crate_env(&mut env, args);
+    add_cc_crate_env(&mut env, args, shell_escaped);
 
     // Add user-provided compiler flags
     add_compiler_flags_env(&mut env, args, &target_lower);
@@ -233,12 +234,26 @@ fn add_wrapper_env(env: &mut HashMap<String, String>, args: &Args) {
     }
 }
 
+/// Whether the cc crate reads the flags the way a shell does: the user
+/// asked for it, or one of the flags has a space in it. Without it the cc
+/// crate splits a line of flags on every whitespace, and the path of the SDK
+/// in a directory with a space in its name arrives in two pieces, the second
+/// of which clang-cl takes for a file to compile: cannot specify '-Fo…' when
+/// compiling multiple input files.
+fn shell_escaped_flags(args: &Args, cross_env: &CrossEnv) -> bool {
+    args.cc_shell_escaped_flags
+        || [&cross_env.cflags, &cross_env.cxxflags]
+            .into_iter()
+            .flatten()
+            .any(|flag| flag.contains(' '))
+}
+
 /// Add CC crate environment variables
-fn add_cc_crate_env(env: &mut HashMap<String, String>, args: &Args) {
+fn add_cc_crate_env(env: &mut HashMap<String, String>, args: &Args, shell_escaped_flags: bool) {
     if args.cc_no_defaults {
         env.insert("CRATE_CC_NO_DEFAULTS".to_string(), "1".to_string());
     }
-    if args.cc_shell_escaped_flags {
+    if shell_escaped_flags {
         env.insert("CC_SHELL_ESCAPED_FLAGS".to_string(), "1".to_string());
     }
     if args.cc_enable_debug || args.verbose_level > 0 {
@@ -865,6 +880,63 @@ mod tests {
     }
 
     #[test]
+    fn test_a_flag_with_a_space_in_it_makes_the_cc_crate_read_the_shell_way() {
+        let target = "testflags-unknown-linux-gnu";
+        let args = Args {
+            toolchain: None,
+            command: Command::build(),
+            targets: vec![target.to_string()],
+            no_cargo_target: false,
+            init_runner: false,
+            cross_make_version: "test".to_string(),
+            cross_compiler_dir: std::env::temp_dir(),
+            build: BuildArgs::default_for_host(),
+        };
+        let environment = |cross_env: &CrossEnv, args: &Args| {
+            build_cargo_env(target, args, cross_env, &HostPlatform::detect(), false).unwrap()
+        };
+        let flag =
+            |env: &HashMap<String, String>| env.get("CFLAGS_testflags_unknown_linux_gnu").cloned();
+
+        // The path of the SDK in a directory with a space in its name
+        let mut cross_env = CrossEnv::new();
+        cross_env.add_cflag("/tmp/tool chains/sdk/include");
+        let env = environment(&cross_env, &args);
+        assert_eq!(
+            flag(&env).as_deref(),
+            Some("'/tmp/tool chains/sdk/include'")
+        );
+        assert_eq!(
+            env.get("CC_SHELL_ESCAPED_FLAGS").map(String::as_str),
+            Some("1")
+        );
+
+        // Without such a flag the cc crate splits on whitespace, as it does
+        // by default
+        let mut cross_env = CrossEnv::new();
+        cross_env.add_cflag("-fPIC");
+        let env = environment(&cross_env, &args);
+        assert_eq!(flag(&env).as_deref(), Some("-fPIC"));
+        assert!(!env.contains_key("CC_SHELL_ESCAPED_FLAGS"));
+
+        // The user asked for the shell way: a backslash is kept as it is then
+        let args = Args {
+            build: BuildArgs {
+                cc_shell_escaped_flags: true,
+                ..BuildArgs::default_for_host()
+            },
+            ..args
+        };
+        let mut cross_env = CrossEnv::new();
+        cross_env.add_cflag(r"-isystemC:\Users\me\sdk\include");
+        let env = environment(&cross_env, &args);
+        assert_eq!(
+            shlex::split(&flag(&env).unwrap()),
+            Some(vec![r"-isystemC:\Users\me\sdk\include".to_string()])
+        );
+    }
+
+    #[test]
     fn test_custom_target_uses_file_stem_for_cargo_environment() {
         let args = Args {
             toolchain: None,
@@ -892,6 +964,38 @@ mod tests {
             Some("custom-linker")
         );
         assert!(!env.keys().any(|key| key.contains(".JSON")));
+    }
+
+    #[test]
+    fn test_cmake_gets_an_argument_with_a_space_in_it_whole() {
+        let target_config = get_target_config("x86_64-pc-windows-msvc").unwrap();
+        let include = "/tool chains/msvc-sdk/splat/crt/include";
+        let mut env = CrossEnv::new();
+        env.set_cc("/tool chains/clang/bin/clang-cl");
+        env.add_cflag("--target=x86_64-pc-windows-msvc");
+        env.add_cflag(include);
+        env.add_cxxflag(include);
+        env.add_cxxflag("-Xclang");
+
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        // The argument is looked for behind a space, so that one in quotes
+        // already stays as it is
+        assert!(rendered.contains(r#"set(_cargo_cross_flags " ${CMAKE_C_FLAGS}")"#));
+        assert!(rendered.contains(
+            r##"string(REPLACE " /tool chains/msvc-sdk/splat/crt/include" " \"/tool chains/msvc-sdk/splat/crt/include\"" _cargo_cross_flags "${_cargo_cross_flags}")"##
+        ));
+        assert!(rendered.contains(r#"string(STRIP "${_cargo_cross_flags}" CMAKE_C_FLAGS)"#));
+        assert!(rendered.contains(r#"set(_cargo_cross_flags " ${CMAKE_CXX_FLAGS}")"#));
+        assert!(rendered.contains(r#"string(STRIP "${_cargo_cross_flags}" CMAKE_CXX_FLAGS)"#));
+
+        // Without an argument with a space in it nothing is rewritten
+        let mut env = CrossEnv::new();
+        env.set_cc("clang-cl");
+        env.add_cflag("--target=x86_64-pc-windows-msvc");
+        env.add_cflag("-Xclang");
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+        assert!(!rendered.contains("_cargo_cross_flags"));
     }
 
     #[test]
