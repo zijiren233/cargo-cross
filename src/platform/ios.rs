@@ -206,18 +206,31 @@ async fn setup_ioscross(
     env.add_ldflag(format!("-fuse-ld={}", linker_path.display()));
     env.add_link_arg(format!("-fuse-ld={}", linker_path.display()));
 
-    // Set SDKROOT from SDK directory
+    // The SDK comes with the toolchain package, which was taken for the
+    // release asked for. The package holds one SDK: its directory is named,
+    // so that a package of another release shows.
     let sdk_dir = compiler_dir.join("SDK");
-    if sdk_dir.exists() {
-        if let Ok(mut entries) = tokio::fs::read_dir(&sdk_dir).await {
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                let path = entry.path();
-                if path.is_dir() {
-                    env.set_sdkroot(&path);
-                    break;
-                }
+    let mut sdk_taken = None;
+    if let Ok(mut entries) = tokio::fs::read_dir(&sdk_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let path = entry.path();
+            if path.is_dir() {
+                sdk_taken = Some(path.clone());
+                env.set_sdkroot(&path);
+                break;
             }
         }
+    }
+    match sdk_taken {
+        Some(path) => color::log_success(&format!(
+            "Using iPhone SDK at {}",
+            color::cyan(&path.display().to_string())
+        )),
+        None => color::log_warning(&format!(
+            "no SDK in {} (SDK {}): the compiler takes the one of the toolchain itself",
+            sdk_dir.display(),
+            args.iphone_sdk_version
+        )),
     }
 
     // The minimum version of Rust for the C code as well, as in the native setup
