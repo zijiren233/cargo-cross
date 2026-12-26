@@ -68,6 +68,9 @@ pub enum CrossError {
     #[error("SDK path does not exist: {path}")]
     SdkPathNotExist { path: PathBuf },
 
+    #[error("No macOS SDK {version} and no SDK of the system either\nInstall it with xcodebuild -downloadPlatform macOS, or name one with --macos-sdk-path")]
+    SdkVersionNotFound { version: String },
+
     #[error("Command failed: {command}")]
     CommandFailed { command: String },
 

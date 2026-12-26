@@ -45,22 +45,39 @@ async fn setup_native(
     }
 
     // Priority: MACOS_SDK_PATH > MACOS_SDK_VERSION > system default
-    let sdk_path = if let Some(ref path) = args.macos_sdk_path {
+    let (sdk_path, asked_for) = if let Some(ref path) = args.macos_sdk_path {
         if !path.exists() {
             return Err(CrossError::SdkPathNotExist { path: path.clone() });
         }
-        Some(path.clone())
+        (Some(path.clone()), None)
     } else {
-        super::find_apple_sdk(super::AppleSdkType::MacOS, &args.macos_sdk_version).await
+        match super::apple_sdk_or_system(super::AppleSdkType::MacOS, &args.macos_sdk_version).await
+        {
+            Some(found) => (Some(found.0), found.1),
+            // Asked for a release that is not there and nothing to fall back to
+            None => {
+                return Err(CrossError::SdkVersionNotFound {
+                    version: args.macos_sdk_version.clone(),
+                });
+            }
+        }
     };
 
     if let Some(ref sdk) = sdk_path {
         env.set_sdkroot(sdk);
         env.add_link_arg(format!("--sysroot={}", sdk.display()));
-        color::log_success(&format!(
-            "Using macOS SDK at {}",
-            color::cyan(&sdk.display().to_string())
-        ));
+        match asked_for {
+            // The release is not installed: the SDK of the system is taken
+            // instead, and that is said out loud
+            Some(version) => color::log_warning(&format!(
+                "SDK {version} is not installed, the one of the system is taken instead: {}",
+                color::cyan(&sdk.display().to_string())
+            )),
+            None => color::log_success(&format!(
+                "Using macOS SDK at {}",
+                color::cyan(&sdk.display().to_string())
+            )),
+        }
     }
 
     // Setup CMake generator if specified

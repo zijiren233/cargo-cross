@@ -730,6 +730,23 @@ pub async fn find_apple_sdk(sdk_type: AppleSdkType, version: &str) -> Option<Pat
     search_xcode_apps_for_sdk(platform_name, version)
 }
 
+/// The SDK of a release, or the one of the system when that release is not
+/// installed. The second element names the release that was asked for and not
+/// found, so that the caller can say so: the code built this way sees the
+/// headers of another release than the one asked for. `None` altogether means
+/// there is no SDK at all.
+pub async fn apple_sdk_or_system(
+    sdk_type: AppleSdkType,
+    version: &str,
+) -> Option<(PathBuf, Option<String>)> {
+    if let Some(path) = find_apple_sdk(sdk_type, version).await {
+        return Some((path, None));
+    }
+    // The SDK without a release in its name is the one of the system
+    let path = find_apple_sdk(sdk_type, "").await?;
+    Some((path, Some(version.to_string())))
+}
+
 /// Apple SDK type
 #[derive(Debug, Clone, Copy)]
 pub enum AppleSdkType {

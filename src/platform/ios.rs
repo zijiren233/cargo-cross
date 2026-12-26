@@ -46,31 +46,43 @@ async fn setup_native(
     };
 
     // Check custom SDK path first
-    let sdk_path = if is_simulator {
-        if let Some(ref path) = args.iphone_simulator_sdk_path {
-            if !path.exists() {
-                return Err(CrossError::SdkPathNotExist { path: path.clone() });
-            }
-            Some(path.clone())
-        } else {
-            super::find_apple_sdk(sdk_type, &args.iphone_sdk_version).await
-        }
-    } else if let Some(ref path) = args.iphone_sdk_path {
+    let custom_path = if is_simulator {
+        args.iphone_simulator_sdk_path.as_ref()
+    } else {
+        args.iphone_sdk_path.as_ref()
+    };
+    let (sdk_path, asked_for) = if let Some(path) = custom_path {
         if !path.exists() {
             return Err(CrossError::SdkPathNotExist { path: path.clone() });
         }
-        Some(path.clone())
+        (Some(path.clone()), None)
     } else {
-        super::find_apple_sdk(sdk_type, &args.iphone_sdk_version).await
+        match super::apple_sdk_or_system(sdk_type, &args.iphone_sdk_version).await {
+            Some(found) => (Some(found.0), found.1),
+            // Asked for a release that is not there and nothing to fall back to
+            None => {
+                return Err(CrossError::SdkVersionNotFound {
+                    version: args.iphone_sdk_version.clone(),
+                });
+            }
+        }
     };
 
     if let Some(ref sdk) = sdk_path {
         env.set_sdkroot(sdk);
         env.add_link_arg(format!("--sysroot={}", sdk.display()));
-        color::log_success(&format!(
-            "Using iPhone SDK at {}",
-            color::cyan(&sdk.display().to_string())
-        ));
+        match asked_for {
+            // The release is not installed: the SDK of the system is taken
+            // instead, and that is said out loud
+            Some(version) => color::log_warning(&format!(
+                "SDK {version} is not installed, the one of the system is taken instead: {}",
+                color::cyan(&sdk.display().to_string())
+            )),
+            None => color::log_success(&format!(
+                "Using iPhone SDK at {}",
+                color::cyan(&sdk.display().to_string())
+            )),
+        }
     }
 
     // The minimum version of Rust for the C code as well, so that both agree
