@@ -739,12 +739,33 @@ pub async fn apple_sdk_or_system(
     sdk_type: AppleSdkType,
     version: &str,
 ) -> Option<(PathBuf, Option<String>)> {
-    if let Some(path) = find_apple_sdk(sdk_type, version).await {
-        return Some((path, None));
+    // The lookup reads the machine, with xcrun and the applications; the
+    // rule about the fallback is kept apart from it, in `sdk_of_or_system`
+    let asked_for = find_apple_sdk(sdk_type, version).await;
+    // The SDK of the system is looked for when it is needed alone: it is
+    // the one asked for already when no release is named
+    let of_system = if asked_for.is_none() && !version.is_empty() {
+        find_apple_sdk(sdk_type, "").await
+    } else {
+        None
+    };
+    sdk_of_or_system(version, asked_for, of_system)
+}
+
+/// The rule behind `apple_sdk_or_system`: the SDK of the release asked for
+/// is the answer; without it, the SDK of the system is, together with the
+/// release asked for so that the caller can say it gave way. With neither
+/// there is nothing.
+fn sdk_of_or_system(
+    version: &str,
+    asked_for: Option<PathBuf>,
+    of_system: Option<PathBuf>,
+) -> Option<(PathBuf, Option<String>)> {
+    match (asked_for, of_system) {
+        (Some(path), _) => Some((path, None)),
+        (None, Some(path)) => Some((path, Some(version.to_string()))),
+        (None, None) => None,
     }
-    // The SDK without a release in its name is the one of the system
-    let path = find_apple_sdk(sdk_type, "").await?;
-    Some((path, Some(version.to_string())))
 }
 
 /// Apple SDK type
@@ -860,6 +881,39 @@ fn glob_matches(pattern: &str, filename: &str) -> bool {
 mod tests {
     use super::*;
     use crate::config::Abi;
+
+    // The rule of the SDK lookup: a release asked for and installed, one
+    // asked for and not installed, and no SDK at all
+
+    #[test]
+    fn test_the_sdk_of_the_release_asked_for_is_taken_when_it_is_there() {
+        let asked = PathBuf::from("/SDKs/MacOSX26.2.sdk");
+        let answer = sdk_of_or_system("26.2", Some(asked.clone()), None);
+        assert_eq!(answer, Some((asked, None)));
+        // The SDK of the system would not be looked for: it must not win
+        // when it is given all the same
+        let answer = sdk_of_or_system(
+            "26.2",
+            Some(PathBuf::from("/SDKs/MacOSX26.2.sdk")),
+            Some(PathBuf::from("/SDKs/MacOSX.sdk")),
+        );
+        assert_eq!(answer.unwrap().0, PathBuf::from("/SDKs/MacOSX26.2.sdk"));
+    }
+
+    #[test]
+    fn test_a_release_that_is_not_installed_gives_way_to_the_sdk_of_the_system() {
+        let answer = sdk_of_or_system("14.2", None, Some(PathBuf::from("/SDKs/MacOSX.sdk")));
+        // The release asked for comes back, so that the caller can say so
+        assert_eq!(
+            answer,
+            Some((PathBuf::from("/SDKs/MacOSX.sdk"), Some("14.2".to_string())))
+        );
+    }
+
+    #[test]
+    fn test_no_sdk_at_all_is_nothing() {
+        assert_eq!(sdk_of_or_system("14.2", None, None), None);
+    }
 
     // Tests for CMake path conversion (using path-slash crate)
 
