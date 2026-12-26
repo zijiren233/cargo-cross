@@ -221,6 +221,24 @@ jobs:
             fi
           done <<< "${{ matrix.target }}"
 
+  # The unit tests of the crate, on each host the action runs on: the paths
+  # and the files written for the tools differ by host, and one of the tests
+  # has CMake read a toolchain file
+  unit-tests:
+    name: Unit tests on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Run the tests
+        run: cargo test --locked
+
   # Crates with a C and a C++ dependency: on the toolchains that bring their own
   # runtime or SDK, and on targets of GCC where the C code meets the sysroot
   test-toolchain-crates:
