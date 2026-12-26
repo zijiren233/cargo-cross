@@ -218,20 +218,34 @@ async fn setup_osxcross(
     env.add_ldflag(format!("-fuse-ld={}", linker_path.display()));
     env.add_link_arg(format!("-fuse-ld={}", linker_path.display()));
 
-    // Set SDKROOT from osxcross SDK directory
+    // The SDK comes with the toolchain package, which was taken for the
+    // release asked for. The package holds one SDK, in a directory whose name
+    // begins with MacOSX: it is named, so that a package of another release
+    // shows.
     let sdk_dir = osxcross_dir.join("SDK");
-    if sdk_dir.exists() {
-        if let Ok(mut entries) = tokio::fs::read_dir(&sdk_dir).await {
-            while let Ok(Some(entry)) = entries.next_entry().await {
-                let name = entry.file_name();
-                if name.to_string_lossy().starts_with("MacOSX") {
-                    let sdk_path = entry.path();
-                    env.set_sdkroot(&sdk_path);
-                    env.add_link_arg(format!("--sysroot={}", sdk_path.display()));
-                    break;
-                }
+    let mut sdk_taken = None;
+    if let Ok(mut entries) = tokio::fs::read_dir(&sdk_dir).await {
+        while let Ok(Some(entry)) = entries.next_entry().await {
+            let name = entry.file_name();
+            if name.to_string_lossy().starts_with("MacOSX") {
+                let sdk_path = entry.path();
+                sdk_taken = Some(sdk_path.clone());
+                env.set_sdkroot(&sdk_path);
+                env.add_link_arg(format!("--sysroot={}", sdk_path.display()));
+                break;
             }
         }
+    }
+    match sdk_taken {
+        Some(path) => color::log_success(&format!(
+            "Using macOS SDK at {}",
+            color::cyan(&path.display().to_string())
+        )),
+        None => color::log_warning(&format!(
+            "no SDK in {} (SDK {}): the compiler takes the one of the toolchain itself",
+            sdk_dir.display(),
+            args.macos_sdk_version
+        )),
     }
 
     // Setup CMake generator if specified
