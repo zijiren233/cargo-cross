@@ -1069,7 +1069,7 @@ mod tests {
 
     // A toolchain file with every part it can have besides the settings of a
     // target of the MSVC ABI, which the test above covers: a path with a space
-    // in it, the roots, the flags that come last, the flags of the linkers.
+    // in it, the roots, the flags of the linkers.
     // The tests that compare strings did not see a semicolon behind a command,
     // which CMake refuses to read: so CMake reads the file here, on each host
     // the unit tests run on
@@ -1090,7 +1090,6 @@ mod tests {
         env.add_cflag("-O2");
         env.add_cflag("-isystem/tool chains/sdk/include");
         env.add_cxxflag("-isystem/tool chains/sdk/include");
-        env.add_cmake_last_flag("--target=x86_64-w64-mingw32".to_string());
         // The form the MSVC targets give a library directory of the SDK in
         env.add_cmake_link_flag("/libpath:\"/tool chains/sdk/lib\"".to_string());
         let mut content = render_cmake_toolchain_file(target_config, &env);
@@ -1105,8 +1104,7 @@ mod tests {
         let file = directory.join("toolchain.cmake");
         std::fs::write(&file, content).unwrap();
 
-        // The flags as the cmake crate hands them over, the target of rustc
-        // behind everything else
+        // The flags as the cmake crate hands them over
         let output = cmake(&[
             "-DCMAKE_C_FLAGS=-O2 -isystem/tool chains/sdk/include --target=x86_64-pc-windows-gnu"
                 .to_string(),
@@ -1121,13 +1119,12 @@ mod tests {
         assert!(output.status.success(), "{stderr}");
         assert!(
             stdout.contains(
-                "[-O2 \"-isystem/tool chains/sdk/include\" --target=x86_64-pc-windows-gnu --target=x86_64-w64-mingw32]"
+                "[-O2 \"-isystem/tool chains/sdk/include\" --target=x86_64-pc-windows-gnu]"
             ),
             "{stdout}"
         );
         assert!(
-            stdout
-                .contains("[-O2 \"-isystem/tool chains/sdk/include\" --target=x86_64-w64-mingw32]"),
+            stdout.contains("[-O2 \"-isystem/tool chains/sdk/include\"]"),
             "{stdout}"
         );
         assert!(

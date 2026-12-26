@@ -294,19 +294,6 @@ async fn setup_gnullvm(
         ],
     );
 
-    // The configuration of the target stands under the name of the toolchain,
-    // x86_64-w64-mingw32, which clang normalizes to x86_64-w64-windows-gnu.
-    // On a host of Windows the cc crate gives the driver the target as rustc
-    // spells it, x86_64-pc-windows-gnu, and a build script hands that on to
-    // CMake; the driver then looks for the configuration file of that target,
-    // which the toolchain does not have: the headers of libc++, the runtime
-    // libraries and the builtins are not found. The target of the toolchain
-    // comes last there, where it wins. On the other hosts the cc crate leaves
-    // the target to the name of the compiler.
-    if host.is_windows() {
-        target_of_the_toolchain_last(&mut env, &bin_prefix);
-    }
-
     // Set CROSS_COMPILE prefix for cc crate and other build systems
     setup_cross_compile_prefix(&mut env, &bin_prefix);
 
@@ -330,18 +317,6 @@ async fn setup_gnullvm(
     ));
 
     Ok(env)
-}
-
-/// The target as the toolchain names it, behind the target the cc crate gives
-/// the driver on a host of Windows: in the flags of the cc crate, which puts
-/// the ones from the environment behind its own, and in the toolchain file of
-/// CMake, behind the flags a build script hands over. The driver takes the
-/// last target, and finds the configuration file of the toolchain under it.
-fn target_of_the_toolchain_last(env: &mut CrossEnv, bin_prefix: &str) {
-    let target = format!("--target={bin_prefix}");
-    env.add_cflag(target.clone());
-    env.add_cxxflag(target.clone());
-    env.add_cmake_last_flag(target);
 }
 
 /// Setup MinGW-w64 toolchain for GNU targets
@@ -463,33 +438,5 @@ mod tests {
                 dir("sdk/include/shared").as_str(),
             ]
         );
-    }
-
-    #[test]
-    fn test_the_target_of_the_toolchain_comes_last() {
-        use crate::config::get_target_config;
-        use crate::platform::render_cmake_toolchain_file;
-
-        let mut env = CrossEnv::new();
-        target_of_the_toolchain_last(&mut env, "x86_64-w64-mingw32");
-        let target = "--target=x86_64-w64-mingw32";
-        assert_eq!(env.cflags, [target]);
-        assert_eq!(env.cxxflags, [target]);
-
-        // The toolchain file of CMake ends with it, behind the flags a build
-        // script hands over; a target without the flag has no such line. That
-        // CMake can read the file is checked with CMake itself, in the tests
-        // of the toolchain file
-        let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
-        let rendered = render_cmake_toolchain_file(target_config, &env);
-        assert!(
-            rendered.ends_with(concat!(
-                "string(APPEND CMAKE_C_FLAGS \" --target=x86_64-w64-mingw32\")\n",
-                "string(APPEND CMAKE_CXX_FLAGS \" --target=x86_64-w64-mingw32\")\n",
-            )),
-            "{rendered}"
-        );
-        let rendered = render_cmake_toolchain_file(target_config, &CrossEnv::new());
-        assert!(!rendered.contains("string(APPEND"), "{rendered}");
     }
 }
