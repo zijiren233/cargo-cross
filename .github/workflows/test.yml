@@ -287,6 +287,14 @@ jobs:
             targets: |
               x86_64-pc-windows-gnullvm
               aarch64-pc-windows-gnullvm
+          # The same with the cross compilers in a directory with a space in
+          # its name, as the directory of a user whose name has one is: the
+          # paths come with a space and with backslashes
+          - os: windows-latest
+            name: windows-llvm-spaced-dir
+            dir: 'C:\tool chains'
+            targets: |
+              x86_64-pc-windows-gnullvm
           - os: ubuntu-24.04
             name: netbsd
             targets: |
@@ -322,6 +330,7 @@ jobs:
           working-directory: tests/fixtures/hello
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
       - name: Build the crate with a C dependency
@@ -332,6 +341,7 @@ jobs:
           working-directory: tests/fixtures/hello-cc
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
       - name: Build the crate with a C++ dependency
@@ -342,6 +352,7 @@ jobs:
           working-directory: tests/fixtures/hello-cpp
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
       - name: Build the crate with a CMake dependency
@@ -352,6 +363,7 @@ jobs:
           working-directory: tests/fixtures/hello-cmake
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
       # The debug profile: CMake would give its C code the debug runtime of
@@ -376,6 +388,7 @@ jobs:
           working-directory: tests/fixtures/hello-bindgen
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
       # A library of Rust and C, the shape most Rust code takes on Android.
@@ -389,6 +402,7 @@ jobs:
           working-directory: tests/fixtures/hello-dylib
           target: ${{ matrix.targets }}
           accept-license: ${{ matrix.license || false }}
+          cross-compiler-dir: ${{ matrix.dir || '' }}
           skip-cache: true
 
       # The API level names the compilers of the NDK and the platform of CMake
