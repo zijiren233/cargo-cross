@@ -7,6 +7,7 @@ description = "Build fixture: a crate with a CMake dependency"
 build = "build.rs"
 
 [build-dependencies]
+cc = "1"
 cmake = "0.1"
 
 [workspace]
