@@ -40,8 +40,8 @@ Local CLI invocations use Cargo's command-specific default profile: `dev` for bu
 # Show help
 cargo cross --help
 
-# Show all supported targets
-cargo cross --show-all-targets
+# Show all supported targets (`--format json` and `--format plain` are available too)
+cargo cross targets
 
 # Build for a specific target
 cargo cross build --target x86_64-unknown-linux-musl
