@@ -189,6 +189,26 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
         push_cmake_set_path(&mut lines, "CMAKE_SYSROOT", root);
     }
 
+    // The sysroot of the target is a root of the search of CMake. find_library,
+    // find_path and find_package look under the roots alone: without this they
+    // go on into the directories of the host machine after the sysroot, and a
+    // library or a header of the host is taken for one of the target. The
+    // programs, as make and pkg-config, keep coming from the host. A root the
+    // user names in CMAKE_PREFIX_PATH joins the roots, given in the
+    // environment or on the command line of CMake: a directory of libraries
+    // of the target that the user prepared stays usable.
+    if let Some(root) = cross_env.sysroot.as_deref() {
+        push_cmake_set_path(&mut lines, "CMAKE_FIND_ROOT_PATH", root);
+        push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_PROGRAM", "NEVER");
+        push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY", "ONLY");
+        push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_INCLUDE", "ONLY");
+        push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE", "ONLY");
+        lines.push(
+            r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH}")"#
+                .to_string(),
+        );
+    }
+
     if let Some(sdkroot) = cross_env.sdkroot.as_deref() {
         push_cmake_set_path(&mut lines, "CMAKE_OSX_SYSROOT", sdkroot);
     }

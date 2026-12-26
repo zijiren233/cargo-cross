@@ -906,9 +906,51 @@ mod tests {
         ));
         assert!(rendered
             .contains("set(CMAKE_SYSROOT \"C:/toolchains/freebsd/x86_64-unknown-freebsd13\")"));
-        assert!(!rendered.contains("CMAKE_FIND_ROOT_PATH"));
-        assert!(!rendered.contains("CMAKE_FIND_ROOT_PATH_MODE_PROGRAM"));
+        assert!(rendered.contains(
+            "set(CMAKE_FIND_ROOT_PATH \"C:/toolchains/freebsd/x86_64-unknown-freebsd13\")"
+        ));
+        assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_PROGRAM \"NEVER\")"));
+        assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY \"ONLY\")"));
+        assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE \"ONLY\")"));
+        assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE \"ONLY\")"));
+        // The root the user names joins the roots, from the environment and
+        // from the command line of CMake alike
+        assert!(rendered.contains(
+            r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};$ENV{CMAKE_PREFIX_PATH}")"#
+        ));
         assert!(!rendered.contains("CMAKE_TRY_COMPILE_TARGET_TYPE"));
+    }
+
+    #[test]
+    fn test_render_cmake_toolchain_file_keeps_the_search_of_the_host_for_a_target_without_sysroot()
+    {
+        let mut env = CrossEnv::new();
+        env.set_cc("/toolchains/clang/bin/clang-cl");
+        env.set_cxx("/toolchains/clang/bin/clang-cl");
+
+        let target_config = get_target_config("x86_64-pc-windows-msvc").unwrap();
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        // The libraries of the SDK reach the linker by its flags, and the
+        // headers of the SDK the compiler by its arguments: nothing is looked
+        // up, so the search stays as it is
+        assert!(!rendered.contains("CMAKE_SYSROOT"));
+        assert!(!rendered.contains("CMAKE_FIND_ROOT_PATH"));
+    }
+
+    #[test]
+    fn test_render_cmake_toolchain_file_leaves_the_sdk_of_apple_to_cmake() {
+        let mut env = CrossEnv::new();
+        env.set_cc("/toolchains/osxcross/bin/o64-clang");
+        env.set_sdkroot(PathBuf::from("/toolchains/osxcross/SDK"));
+
+        let target_config = get_target_config("x86_64-apple-darwin").unwrap();
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        // CMake finds the frameworks and the headers of an Apple system
+        // through CMAKE_OSX_SYSROOT on its own
+        assert!(rendered.contains("set(CMAKE_OSX_SYSROOT \"/toolchains/osxcross/SDK\")"));
+        assert!(!rendered.contains("CMAKE_FIND_ROOT_PATH"));
     }
 
     #[test]
