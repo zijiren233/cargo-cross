@@ -231,6 +231,17 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     quote_arguments_with_a_space(&mut lines, "CMAKE_C_FLAGS", &cross_env.cflags);
     quote_arguments_with_a_space(&mut lines, "CMAKE_CXX_FLAGS", &cross_env.cxxflags);
 
+    // Behind the flags a build script hands over, which CMake has in its
+    // cache before it reads this file: they lose against these
+    for flag in &cross_env.cmake_last_flags {
+        for kind in ["C", "CXX"] {
+            lines.push(format!(
+                "string(APPEND CMAKE_{kind}_FLAGS \" {}\");",
+                escape_cmake_value(flag)
+            ));
+        }
+    }
+
     // The flags of the linkers join the flags there already: the tests of the
     // compiler link a program before any target of the project does
     if !cross_env.cmake_link_flags.is_empty() {

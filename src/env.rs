@@ -70,6 +70,9 @@ pub struct CrossEnv {
     /// Flags of the C++ compiler of CMake that the ones of the cc crate do
     /// not reach
     pub cmake_cxx_flags: Vec<String>,
+    /// Flags of both compilers of CMake that stand behind the ones a build
+    /// script hands over
+    pub cmake_last_flags: Vec<String>,
     /// Additional target-specific environment variables
     pub extra_env: HashMap<String, String>,
 }
@@ -198,6 +201,12 @@ impl CrossEnv {
     /// Add a flag for the C++ compiler of CMake
     pub fn add_cmake_cxx_flag(&mut self, flag: impl Into<String>) {
         self.cmake_cxx_flags.push(flag.into());
+    }
+
+    /// Add a flag for both compilers of CMake that stands behind the ones a
+    /// build script hands over
+    pub fn add_cmake_last_flag(&mut self, flag: impl Into<String>) {
+        self.cmake_last_flags.push(flag.into());
     }
 
     /// Set build-std crates
