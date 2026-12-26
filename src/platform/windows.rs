@@ -123,7 +123,7 @@ async fn setup_msvc(
         env.add_cxxflag(flag.clone());
     }
     // bindgen has to find the same headers
-    env.set_bindgen_args(rust_target, flags.join(" "));
+    env.set_bindgen_args(rust_target, flags);
 
     // So has the resource compiler. llvm-rc takes the directories neither
     // from CFLAGS nor from the arguments a build script gives clang: it reads
@@ -204,20 +204,24 @@ const SDK_INCLUDES: [&str; 4] = [
 /// The headers of the CRT and of the SDK as flags for both drivers of clang:
 /// clang-cl, which the cc crate runs, and clang, which some build scripts
 /// choose for aarch64-pc-windows-msvc as ring does. `/imsvc` and `-isystem`
-/// are each understood by one driver only, `-Xclang` by both
+/// are each understood by one driver only, `-Xclang` by both. Each argument
+/// is an entry of its own; the flags of the cc crate and the arguments of
+/// bindgen are quoted where they are written out, each the way it is read
+/// back.
 fn include_flags(splat: &Path) -> Vec<String> {
-    SDK_INCLUDES
-        .into_iter()
-        .flat_map(|include| {
+    let mut flags = Vec::new();
+    for include in SDK_INCLUDES {
+        flags.extend(
             [
                 "-Xclang",
                 "-internal-isystem",
                 "-Xclang",
-                quoted(&splat.join(include)).as_str(),
+                splat.join(include).display().to_string().as_str(),
             ]
-            .map(String::from)
-        })
-        .collect()
+            .map(String::from),
+        );
+    }
+    flags
 }
 
 /// The directories separated the way the INCLUDE of Windows is written
@@ -226,16 +230,6 @@ fn join_env_paths(dirs: &[PathBuf]) -> String {
         .map(|dir| dir.display().to_string())
         .collect::<Vec<_>>()
         .join(";")
-}
-
-/// The path as an argument of clang, in quotes when it has a space
-fn quoted(path: &Path) -> String {
-    let path = path.display().to_string();
-    if path.contains(' ') {
-        format!("\"{path}\"")
-    } else {
-        path
-    }
 }
 
 /// Setup the clang toolchain of cross-make for a Windows LLVM target; the
@@ -288,11 +282,16 @@ async fn setup_gnullvm(
     // libclang rejects the triple of a gnullvm target, which bindgen hands it
     // as it finds no other: clang knows the target under the name of mingw,
     // whose headers the toolchain keeps next to the libraries
-    let bindgen_args = format!(
-        "--target={bin_prefix} -isystem{}",
-        quoted(&toolchain_dir.join(&bin_prefix).join("include"))
+    env.set_bindgen_args(
+        rust_target,
+        [
+            format!("--target={bin_prefix}"),
+            format!(
+                "-isystem{}",
+                toolchain_dir.join(&bin_prefix).join("include").display()
+            ),
+        ],
     );
-    env.set_bindgen_args(rust_target, bindgen_args);
 
     // Set CROSS_COMPILE prefix for cc crate and other build systems
     setup_cross_compile_prefix(&mut env, &bin_prefix);
@@ -415,7 +414,7 @@ mod tests {
     #[test]
     fn test_include_flags_of_the_msvc_targets() {
         let splat = Path::new("/cross-compilers/msvc-sdk/splat");
-        let dir = |path: &str| quoted(&splat.join(path));
+        let dir = |path: &str| splat.join(path).display().to_string();
         assert_eq!(
             include_flags(splat),
             [

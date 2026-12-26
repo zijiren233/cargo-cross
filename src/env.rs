@@ -1,6 +1,7 @@
 //! Environment variable management for cargo-cross
 
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
@@ -227,16 +228,17 @@ impl CrossEnv {
         }
     }
 
-    /// Set the arguments bindgen hands to clang for the target. The arguments
-    /// the user set in the environment follow, where a later argument wins.
-    pub fn set_bindgen_args(&mut self, rust_target: &str, args: impl AsRef<str>) {
+    /// Set the arguments bindgen hands to clang for the target, one entry per
+    /// argument. The arguments the user set in the environment follow, where
+    /// a later argument wins.
+    pub fn set_bindgen_args(
+        &mut self,
+        rust_target: &str,
+        args: impl IntoIterator<Item = impl AsRef<str>>,
+    ) {
         let key = format!("BINDGEN_EXTRA_CLANG_ARGS_{}", rust_target.replace('-', "_"));
-        let args = args.as_ref();
-        let args = match std::env::var_os(&key).filter(|value| !value.is_empty()) {
-            Some(user) => format!("{args} {}", user.to_string_lossy()),
-            None => args.to_string(),
-        };
-        self.extra_env.insert(key, args);
+        let line = bindgen_args_line(shell_join(args), &key, |name| std::env::var_os(name));
+        self.extra_env.insert(key, line);
     }
 
     /// Build environment variables for a target
@@ -386,6 +388,50 @@ fn runner_has_space(runner: &[String]) -> bool {
     runner.iter().any(|word| word.contains(' '))
 }
 
+/// The arguments as one line that `shlex` splits into the arguments they
+/// were: bindgen reads its variable that way. An argument is quoted where a
+/// line would not give it back as it is: one with a space in it, one as
+/// Windows writes it, since on its own a backslash is taken for the escape
+/// of the character after it, one with a quote in it. Every other argument
+/// goes in as it is.
+fn shell_join(args: impl IntoIterator<Item = impl AsRef<str>>) -> String {
+    args.into_iter()
+        .map(|arg| shell_word(arg.as_ref()))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn shell_word(arg: &str) -> String {
+    if arg
+        .chars()
+        .any(|character| character.is_whitespace() || matches!(character, '\'' | '"' | '\\'))
+    {
+        shlex::try_join([arg]).unwrap_or_else(|_| arg.to_string())
+    } else {
+        arg.to_string()
+    }
+}
+
+/// The line of the variable of bindgen for a target: the arguments of the
+/// toolchain, then those the user set in the environment. A user gives them
+/// in the variable of the target, or in the one for every target, which the
+/// variable of the target shadows in bindgen once that is set.
+fn bindgen_args_line(
+    args: String,
+    key: &str,
+    variable: impl Fn(&str) -> Option<OsString>,
+) -> String {
+    let user = [key, "BINDGEN_EXTRA_CLANG_ARGS"]
+        .into_iter()
+        .filter_map(variable)
+        .find(|value| !value.is_empty())
+        .map(|value| value.to_string_lossy().into_owned());
+    match user {
+        Some(user) => format!("{args} {user}"),
+        None => args,
+    }
+}
+
 /// Set GCC library search paths for rustc
 pub fn set_gcc_lib_paths(env: &mut CrossEnv, compiler_dir: &Path, target_prefix: &str) {
     add_gcc_lib_dir(env, compiler_dir, target_prefix);
@@ -477,7 +523,7 @@ pub fn setup_sysroot_env(
         clang_args.push(format!("-isystem{}", include.display()));
     }
 
-    env.set_bindgen_args(rust_target, clang_args.join(" "));
+    env.set_bindgen_args(rust_target, clang_args);
 }
 
 /// Keep pkg-config to the sysroot of the target for a build whose target is the
@@ -690,6 +736,72 @@ mod tests {
         assert!(env.extra_env.get(key).unwrap().ends_with(" -DUSER=1"));
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn test_bindgen_splits_the_line_into_the_arguments_they_were() {
+        // A directory with a space in its name, and one as Windows writes it
+        let args = [
+            "--target=x86_64-pc-windows-msvc".to_string(),
+            "-Xclang".to_string(),
+            "-internal-isystem".to_string(),
+            "-Xclang".to_string(),
+            "/tmp/tool chains/msvc-sdk/splat/crt/include".to_string(),
+            "-Xclang".to_string(),
+            "-internal-isystem".to_string(),
+            "-Xclang".to_string(),
+            r"C:\Users\me\msvc-sdk\splat\crt\include".to_string(),
+        ];
+        let mut env = CrossEnv::new();
+        env.set_bindgen_args("testbindgen-unknown-linux-gnu", args.iter());
+        let line = env
+            .extra_env
+            .get("BINDGEN_EXTRA_CLANG_ARGS_testbindgen_unknown_linux_gnu")
+            .unwrap();
+        let split = shlex::split(line).unwrap();
+        assert_eq!(&split[..args.len()], &args[..], "{line}");
+    }
+
+    #[test]
+    fn test_bindgen_takes_the_variable_of_every_target_until_the_target_has_one() {
+        let key = "BINDGEN_EXTRA_CLANG_ARGS_probe_unknown_linux_gnu";
+        let line = |variables: &[(&str, &str)]| {
+            bindgen_args_line("--sysroot=/toolchains/probe".to_string(), key, |name| {
+                variables
+                    .iter()
+                    .find(|(variable, _)| *variable == name)
+                    .map(|(_, value)| OsString::from(value))
+            })
+        };
+
+        // Without a variable of the user the arguments of the toolchain stand
+        // alone
+        assert_eq!(line(&[]), "--sysroot=/toolchains/probe");
+
+        // The variable for every target is what bindgen falls back to for a
+        // target without one of its own
+        assert_eq!(
+            line(&[("BINDGEN_EXTRA_CLANG_ARGS", "-I/opt/probe/include")]),
+            "--sysroot=/toolchains/probe -I/opt/probe/include"
+        );
+
+        // The variable of the target shadows it, as it does in bindgen
+        assert_eq!(
+            line(&[
+                ("BINDGEN_EXTRA_CLANG_ARGS", "-I/opt/probe/include"),
+                (key, "-I/opt/other/include"),
+            ]),
+            "--sysroot=/toolchains/probe -I/opt/other/include"
+        );
+
+        // A variable set to nothing is one that is not set
+        assert_eq!(
+            line(&[
+                ("BINDGEN_EXTRA_CLANG_ARGS", "-I/opt/probe/include"),
+                (key, ""),
+            ]),
+            "--sysroot=/toolchains/probe -I/opt/probe/include"
+        );
     }
 
     #[test]

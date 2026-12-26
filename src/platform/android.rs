@@ -167,7 +167,10 @@ include("{}")
     if sysroot.exists() {
         env.set_bindgen_args(
             rust_target,
-            format!("--target={clang_prefix} --sysroot={}", sysroot.display()),
+            [
+                format!("--target={clang_prefix}"),
+                format!("--sysroot={}", sysroot.display()),
+            ],
         );
     }
 
