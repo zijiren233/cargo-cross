@@ -175,7 +175,7 @@ pub async fn setup(
             rust_target,
             [
                 format!("--target={clang_prefix}"),
-                format!("--sysroot={}", sysroot.display()),
+                format!("--sysroot={}", to_cmake_path(&sysroot)),
             ],
         );
     }

@@ -6,6 +6,7 @@ use std::fmt::Display;
 use std::path::{Path, PathBuf};
 
 use crate::config::{target_name_for_env, HostPlatform};
+use crate::platform::to_cmake_path;
 
 /// CMake toolchain configuration strategy
 #[derive(Debug, Clone)]
@@ -499,7 +500,9 @@ pub fn compile_position_independent_code(env: &mut CrossEnv) {
     env.add_cxxflag("-fPIC");
 }
 
-/// Setup `BINDGEN_EXTRA_CLANG_ARGS` and related environment variables for cross-compilation sysroot
+/// Setup `BINDGEN_EXTRA_CLANG_ARGS` and related environment variables for cross-compilation sysroot.
+/// The directories go in with forward slashes, which the compilers take on
+/// Windows as well, where a backslash in an argument is an escape to bindgen.
 pub fn setup_sysroot_env(
     env: &mut CrossEnv,
     compiler_dir: &Path,
@@ -517,7 +520,7 @@ pub fn setup_sysroot_env(
     // own stddef.h and stdarg.h ahead of the ones of GCC, which include them
     // next. As ordinary directories the ones of GCC come first, and with a
     // libclang of another release than GCC max_align_t is defined twice.
-    let mut clang_args = vec![format!("--sysroot={}", sysroot.display())];
+    let mut clang_args = vec![format!("--sysroot={}", to_cmake_path(&sysroot))];
 
     // Find GCC internal include directory (contains mm_malloc.h, stddef.h, etc.)
     let gcc_include_base = compiler_dir.join("lib").join("gcc").join(bin_prefix);
@@ -525,7 +528,7 @@ pub fn setup_sysroot_env(
         for entry in entries.filter_map(std::result::Result::ok) {
             let include_dir = entry.path().join("include");
             if include_dir.exists() {
-                clang_args.push(format!("-isystem{}", include_dir.display()));
+                clang_args.push(format!("-isystem{}", to_cmake_path(&include_dir)));
                 break;
             }
         }
@@ -536,9 +539,9 @@ pub fn setup_sysroot_env(
     let include = sysroot.join("include");
 
     if usr_include.exists() {
-        clang_args.push(format!("-isystem{}", usr_include.display()));
+        clang_args.push(format!("-isystem{}", to_cmake_path(&usr_include)));
     } else if include.exists() {
-        clang_args.push(format!("-isystem{}", include.display()));
+        clang_args.push(format!("-isystem{}", to_cmake_path(&include)));
     }
 
     env.set_bindgen_args(rust_target, clang_args);
@@ -735,15 +738,15 @@ mod tests {
         setup_sysroot_env(&mut env, &root, prefix, "x86_64-pc-windows-gnu");
         let args = env.extra_env.get(key).unwrap();
         assert!(
-            args.starts_with(&format!("--sysroot={}", root.join(prefix).display())),
+            args.starts_with(&format!("--sysroot={}", to_cmake_path(&root.join(prefix)))),
             "{args}"
         );
         assert!(
-            args.contains(&format!("-isystem{}", gcc_include.display())),
+            args.contains(&format!("-isystem{}", to_cmake_path(&gcc_include))),
             "{args}"
         );
         assert!(
-            args.ends_with(&format!("-isystem{}", sysroot_include.display())),
+            args.ends_with(&format!("-isystem{}", to_cmake_path(&sysroot_include))),
             "{args}"
         );
 

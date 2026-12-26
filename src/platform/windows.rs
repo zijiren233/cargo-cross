@@ -205,9 +205,10 @@ const SDK_INCLUDES: [&str; 4] = [
 /// clang-cl, which the cc crate runs, and clang, which some build scripts
 /// choose for aarch64-pc-windows-msvc as ring does. `/imsvc` and `-isystem`
 /// are each understood by one driver only, `-Xclang` by both. Each argument
-/// is an entry of its own; the flags of the cc crate and the arguments of
-/// bindgen are quoted where they are written out, each the way it is read
-/// back.
+/// is an entry of its own, and the directories are written with forward
+/// slashes, which the tools of Windows take as well: a backslash is an
+/// escape to the readers of the flags that split them the way a shell does,
+/// and starts an escape sequence in a file of CMake.
 fn include_flags(splat: &Path) -> Vec<String> {
     let mut flags = Vec::new();
     for include in SDK_INCLUDES {
@@ -216,7 +217,7 @@ fn include_flags(splat: &Path) -> Vec<String> {
                 "-Xclang",
                 "-internal-isystem",
                 "-Xclang",
-                splat.join(include).display().to_string().as_str(),
+                to_cmake_path(&splat.join(include)).as_str(),
             ]
             .map(String::from),
         );
@@ -288,7 +289,7 @@ async fn setup_gnullvm(
             format!("--target={bin_prefix}"),
             format!(
                 "-isystem{}",
-                toolchain_dir.join(&bin_prefix).join("include").display()
+                to_cmake_path(&toolchain_dir.join(&bin_prefix).join("include"))
             ),
         ],
     );
@@ -447,7 +448,8 @@ mod tests {
     #[test]
     fn test_include_flags_of_the_msvc_targets() {
         let splat = Path::new("/cross-compilers/msvc-sdk/splat");
-        let dir = |path: &str| splat.join(path).display().to_string();
+        // The directories are written with forward slashes
+        let dir = |path: &str| to_cmake_path(&splat.join(path));
         assert_eq!(
             include_flags(splat),
             [
