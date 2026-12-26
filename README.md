@@ -375,6 +375,8 @@ GNU libc targets produce **dynamically linked binaries by default**. Use `crt-st
 
 The `gnullvm` targets use the clang toolchain of cross-make with the LLVM runtime (libc++, libunwind, compiler-rt) and the mingw-w64 CRT. They need no SDK and build from Linux, macOS and Windows hosts, including ARM64 Windows. Rust ranks them tier 2: crates whose build scripts pick a branch by `target_env = "msvc"` take the GNU branch for them. C and C++ dependencies use the LLVM C++ runtime, which `cargo-cross` selects for the cc crate.
 
+OpenMP is part of the toolchain: C and C++ dependencies build with `-fopenmp`. The runtime is a DLL (`libomp.dll`, in `bin/` of the target's directory of the toolchain), which an executable that uses it carries along. What these targets leave out: projects built with libtool (the linker of LLVM reads no COFF link scripts), `-fsanitize` and the instrumentation of profiling (the toolchain carries no runtime of LLVM for them), `-nostdinc++` (the headers of libc++ stand in directories the toolchain names as system directories), and a compiler called with `--no-default-config` (it finds no sysroot). A CMake dependency with interprocedural optimization builds.
+
 The `gnu` targets use the MinGW-w64 toolchain of cross-make with the UCRT. The C++ runtime is part of the binary: an executable with C++ code needs no DLL of the toolchain beside it.
 
 The `msvc` targets use the native toolchain on a Windows host. From Linux and macOS hosts, `cargo-cross` takes clang-cl, lld-link and llvm-ar from the clang toolchain of cross-make and downloads the MSVC CRT and the Windows SDK from Microsoft with [xwin](https://github.com/Jake-Shadle/xwin) into the cross-compiler directory. See [MSVC Targets](#msvc-targets) for the license and the limits.
