@@ -538,13 +538,15 @@ jobs:
             ${ASKED_IPHONE:+--iphone-sdk-version "$ASKED_IPHONE"} 2>&1) || {
             printf '%s\n' "$answer" | tail -n 20; exit 1; }
           printf '%s\n' "$answer" | grep -E 'Using (macOS|iPhone) SDK at|SDK [0-9.]+ is not installed|Configured osxcross toolchain' | sed 's/^/  /'
+          # The macOS SDKs of the osxcross release lie in SDKs/, the iPhone SDKs
+          # of the toolchains of iOS in SDK/
           for asked in "$ASKED_MACOS" "$ASKED_IPHONE"; do
             [[ -n "$asked" ]] || continue
             if printf '%s\n' "$answer" | grep -q -E "SDK $asked is not installed"; then
               echo "✗ SDK $asked was asked for and is not installed on the runner: the build ran against another release"
               exit 1
             fi
-            if ! printf '%s\n' "$answer" | grep -q -E "(SDK $asked\\)|SDKs/[A-Za-z]+$asked\\.sdk)"; then
+            if ! printf '%s\n' "$answer" | grep -q -E "(SDK $asked\\)|SDKs?/[A-Za-z]+$asked\\.sdk)"; then
               echo "✗ no line names SDK $asked as the one taken"
               exit 1
             fi
