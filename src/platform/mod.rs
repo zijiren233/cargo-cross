@@ -218,6 +218,15 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
             );
         }
     }
+    if let Some(target) = cross_env.cmake_compiler_target.as_deref() {
+        for language in ["C", "CXX"] {
+            push_cmake_set(
+                &mut lines,
+                &format!("CMAKE_{language}_COMPILER_TARGET"),
+                target,
+            );
+        }
+    }
 
     if let Some(root) = cross_env
         .sysroot

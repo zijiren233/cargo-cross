@@ -425,7 +425,7 @@ jobs:
       # left out: rustc links there with -fno-use-linker-plugin, which leaves
       # the bitcode of the library unread
       - name: Build the crate with a library built with interprocedural optimization
-        if: matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir'
+        if: matrix.name == 'msvc' || matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir'
         uses: ./
         with:
           command: build

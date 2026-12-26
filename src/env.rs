@@ -78,6 +78,10 @@ pub struct CrossEnv {
     /// prefix of the target, which a toolchain may not have
     pub cmake_compiler_ar: Option<String>,
     pub cmake_compiler_ranlib: Option<String>,
+    /// The target of the compiler as CMake passes it itself
+    /// (CMAKE_<LANG>_COMPILER_TARGET): the tests of CMake build in projects
+    /// of their own, which do not get the flags of the cc crate
+    pub cmake_compiler_target: Option<String>,
     /// Additional target-specific environment variables
     pub extra_env: HashMap<String, String>,
 }
@@ -221,6 +225,11 @@ impl CrossEnv {
     /// Set the indexer of CMake for interprocedural optimization
     pub fn set_cmake_compiler_ranlib(&mut self, ranlib: impl Into<String>) {
         self.cmake_compiler_ranlib = Some(ranlib.into());
+    }
+
+    /// Set the target of the compiler of CMake
+    pub fn set_cmake_compiler_target(&mut self, target: impl Into<String>) {
+        self.cmake_compiler_target = Some(target.into());
     }
 
     /// Set build-std crates

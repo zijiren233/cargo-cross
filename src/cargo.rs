@@ -1283,6 +1283,69 @@ mod tests {
         );
     }
 
+    // The tests of CMake build in projects of their own, which get the flags
+    // of the cc crate neither from the environment nor from the command line.
+    // A target of the MSVC ABI names the target of the compiler, which CMake
+    // passes itself, for each language. A target that names none has no such
+    // line.
+    #[test]
+    fn test_the_toolchain_file_names_the_target_of_the_compiler() {
+        let target_config = get_target_config("aarch64-pc-windows-msvc").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_cmake_compiler_target("aarch64-pc-windows-msvc");
+        let rendered = render_cmake_toolchain_file(target_config, &env);
+
+        for language in ["C", "CXX"] {
+            assert!(
+                rendered.contains(&format!(
+                    "set(CMAKE_{language}_COMPILER_TARGET \"aarch64-pc-windows-msvc\")"
+                )),
+                "{rendered}"
+            );
+        }
+
+        let rendered = render_cmake_toolchain_file(target_config, &CrossEnv::new());
+        assert!(!rendered.contains("_COMPILER_TARGET"), "{rendered}");
+    }
+
+    // The test needs CMake; where it is not installed the test says nothing
+    #[test]
+    fn test_cmake_reads_the_target_of_the_compiler() {
+        let cmake = |arguments: &[String]| {
+            std::process::Command::new("cmake")
+                .args(arguments)
+                .output()
+                .expect("CMake starts")
+        };
+        if !cmake(&["--version".to_string()]).status.success() {
+            return;
+        }
+        let target_config = get_target_config("aarch64-pc-windows-msvc").unwrap();
+        let mut env = CrossEnv::new();
+        env.set_cmake_compiler_target("aarch64-pc-windows-msvc");
+        let mut content = render_cmake_toolchain_file(target_config, &env);
+        content.push_str(
+            "message(STATUS \"[${CMAKE_C_COMPILER_TARGET}][${CMAKE_CXX_COMPILER_TARGET}]\")\n",
+        );
+        let directory = std::env::temp_dir().join(format!(
+            "cargo-cross-toolchain-{}-compiler-target-read",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&directory).unwrap();
+        let file = directory.join("toolchain.cmake");
+        std::fs::write(&file, content).unwrap();
+        let output = cmake(&["-P".to_string(), file.display().to_string()]);
+        let _ = std::fs::remove_dir_all(&directory);
+
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success(), "{stderr}");
+        assert!(
+            stdout.contains("[aarch64-pc-windows-msvc][aarch64-pc-windows-msvc]"),
+            "{stdout}"
+        );
+    }
+
     #[test]
     fn test_render_cmake_toolchain_file_for_freebsd() {
         let mut env = CrossEnv::new();
