@@ -8,6 +8,15 @@
 maturin	x86_64-unknown-freebsd	*	lzma-sys 0.1.20 (xz 5.2) declares gettimeofday implicitly, which GCC 16 rejects
 rustup	x86_64-unknown-freebsd	*	lzma-sys 0.1.20 (xz 5.2) declares gettimeofday implicitly, which GCC 16 rejects
 rdkafka	x86_64-unknown-freebsd	*	librdkafka 2.16 declares gettimeofday and alloca implicitly, which GCC 16 rejects
+#
+# The NetBSD targets, on every host: the sources of the projects do not
+# know the NetBSD of the toolchain
+git-delta	x86_64-unknown-netbsd	*	mio 1.0.3 gives the udata of a kevent as isize, which is a pointer on NetBSD
+gitui	x86_64-unknown-netbsd	*	mio 1.0.3 gives the udata of a kevent as isize, which is a pointer on NetBSD
+jj	x86_64-unknown-netbsd	*	nix 0.30.1 names IFF_NOTRAILERS, which the libc of NetBSD has not
+maturin	x86_64-unknown-netbsd	*	lzma-sys 0.1.20 (xz 5.2) declares gettimeofday implicitly, which GCC 16 rejects
+rustup	x86_64-unknown-netbsd	*	lzma-sys 0.1.20 (xz 5.2) declares gettimeofday implicitly, which GCC 16 rejects
+rdkafka	x86_64-unknown-netbsd	*	librdkafka 2.16 includes alloca.h, which NetBSD has not
 # The FreeBSD target, on hosts that are not macOS or BSD
 xh	x86_64-unknown-freebsd	linux	network-interface 1.1.4 compiles its C helper only when the host is macOS or BSD
 xh	x86_64-unknown-freebsd	windows	network-interface 1.1.4 compiles its C helper only when the host is macOS or BSD
