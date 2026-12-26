@@ -1030,16 +1030,18 @@ mod tests {
         assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY \"ONLY\")"));
         assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE \"ONLY\")"));
         assert!(rendered.contains("set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE \"ONLY\")"));
-        // The prefix the user names joins the roots, from the command line
-        // of CMake and from its environment alike. The list of the environment
-        // becomes a list of CMake first: a list of paths separated by colons
-        // is not one, `.../out:` would be a root that does not exist
+        // The search paths the user names join the roots, from the command
+        // line of CMake and from its environment alike. The list of the
+        // environment becomes a list of CMake first: a list of paths
+        // separated by colons is not one, `.../out:` would be a root that
+        // does not exist
         assert!(rendered.contains(concat!(
-            r#"file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}" _cargo_cross_prefixes)"#,
-            "\n",
-            r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};${_cargo_cross_prefixes}")"#,
-            "\n",
-            "unset(_cargo_cross_prefixes)",
+            "foreach(_cargo_cross_paths CMAKE_PREFIX_PATH CMAKE_INCLUDE_PATH CMAKE_LIBRARY_PATH)\n",
+            "    file(TO_CMAKE_PATH \"$ENV{${_cargo_cross_paths}}\" _cargo_cross_from_environment)\n",
+            "    string(APPEND CMAKE_FIND_ROOT_PATH \";$CACHE{${_cargo_cross_paths}};${_cargo_cross_from_environment}\")\n",
+            "endforeach()\n",
+            "unset(_cargo_cross_paths)\n",
+            "unset(_cargo_cross_from_environment)",
         )));
         assert!(!rendered.contains("CMAKE_TRY_COMPILE_TARGET_TYPE"));
     }

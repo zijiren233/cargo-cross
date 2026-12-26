@@ -6,7 +6,7 @@ use crate::config::{Arch, HostPlatform, TargetConfig};
 use crate::download::download_and_extract;
 use crate::env::CrossEnv;
 use crate::error::{CrossError, Result};
-use crate::platform::{prefix_roots_lines, setup_cmake, to_cmake_path};
+use crate::platform::{roots_of_the_user_lines, setup_cmake, to_cmake_path};
 use std::path::{Path, PathBuf};
 use tokio::fs;
 
@@ -190,8 +190,8 @@ pub async fn setup(
 
 /// The toolchain file of the NDK, behind the variables that name the target.
 /// The toolchain of the NDK keeps the search of CMake to its roots, so the
-/// prefixes the user names in CMAKE_PREFIX_PATH join them, as in the toolchain
-/// file cargo-cross writes for the other targets.
+/// search paths the user names join them, as in the toolchain file
+/// cargo-cross writes for the other targets.
 fn android_toolchain_wrapper(
     ndk_dir: &Path,
     ndk_toolchain_file: &Path,
@@ -205,7 +205,7 @@ fn android_toolchain_wrapper(
         format!("set(ANDROID_NDK \"{}\")", to_cmake_path(ndk_dir)),
         format!("include(\"{}\")", to_cmake_path(ndk_toolchain_file)),
     ];
-    lines.extend(prefix_roots_lines());
+    lines.extend(roots_of_the_user_lines());
     let mut content = lines.join("\n");
     content.push('\n');
     content
@@ -320,7 +320,9 @@ mod tests {
         let include = content.find("include(").unwrap();
         let roots = content.find("string(APPEND CMAKE_FIND_ROOT_PATH").unwrap();
         assert!(include < roots, "{content}");
-        assert!(content.contains(r#"file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}""#));
+        assert!(content.contains(
+            "foreach(_cargo_cross_paths CMAKE_PREFIX_PATH CMAKE_INCLUDE_PATH CMAKE_LIBRARY_PATH)"
+        ));
     }
     #[test]
     fn test_the_compilers_are_named_by_the_target_and_its_api_level() {

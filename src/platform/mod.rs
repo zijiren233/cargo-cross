@@ -201,7 +201,7 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_LIBRARY", "ONLY");
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_INCLUDE", "ONLY");
         push_cmake_set(&mut lines, "CMAKE_FIND_ROOT_PATH_MODE_PACKAGE", "ONLY");
-        lines.extend(prefix_roots_lines());
+        lines.extend(roots_of_the_user_lines());
     }
 
     if let Some(sdkroot) = cross_env.sdkroot.as_deref() {
@@ -252,22 +252,28 @@ pub fn render_cmake_toolchain_file(target_config: &TargetConfig, cross_env: &Cro
     content
 }
 
-/// The lines of a toolchain file that let the prefixes the user names in
-/// `CMAKE_PREFIX_PATH` join the roots of the search of CMake, for a toolchain
-/// whose search keeps to the roots. A build script hands CMake the directory
-/// of a library it built for the target that way, given on the command line
-/// of CMake or in its environment, as the cmake crate does for the zlib of
-/// libz-sys. CMake searches a prefix as it is only where it lies under a
-/// root, so each prefix becomes a root of its own. The variable of the
-/// environment is a list of paths in the form of the host, separated by
-/// colons on Unix, and a list of CMake needs semicolons: `.../out:` taken as
-/// it is would be a root that does not exist.
-pub(crate) fn prefix_roots_lines() -> [String; 3] {
+/// The lines of a toolchain file that let the search paths the user names
+/// join the roots of the search of CMake, for a toolchain whose search keeps
+/// to the roots: `CMAKE_PREFIX_PATH`, `CMAKE_INCLUDE_PATH` and
+/// `CMAKE_LIBRARY_PATH`, given on the command line of CMake or in its
+/// environment. A build script hands CMake the directory of a library it
+/// built for the target that way, as the cmake crate does for the zlib of
+/// libz-sys in `CMAKE_PREFIX_PATH`. CMake searches a path as it is only
+/// where it lies under a root, so each path becomes a root of its own. The
+/// variables of the environment are lists of paths in the form of the host,
+/// separated by colons on Unix, and a list of CMake needs semicolons:
+/// `.../out:` taken as it is would be a root that does not exist.
+pub(crate) fn roots_of_the_user_lines() -> [String; 6] {
     [
-        r#"file(TO_CMAKE_PATH "$ENV{CMAKE_PREFIX_PATH}" _cargo_cross_prefixes)"#.to_string(),
-        r#"string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{CMAKE_PREFIX_PATH};${_cargo_cross_prefixes}")"#
+        "foreach(_cargo_cross_paths CMAKE_PREFIX_PATH CMAKE_INCLUDE_PATH CMAKE_LIBRARY_PATH)"
             .to_string(),
-        "unset(_cargo_cross_prefixes)".to_string(),
+        r#"    file(TO_CMAKE_PATH "$ENV{${_cargo_cross_paths}}" _cargo_cross_from_environment)"#
+            .to_string(),
+        r#"    string(APPEND CMAKE_FIND_ROOT_PATH ";$CACHE{${_cargo_cross_paths}};${_cargo_cross_from_environment}")"#
+            .to_string(),
+        "endforeach()".to_string(),
+        "unset(_cargo_cross_paths)".to_string(),
+        "unset(_cargo_cross_from_environment)".to_string(),
     ]
 }
 
