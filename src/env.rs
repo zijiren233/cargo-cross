@@ -640,8 +640,9 @@ mod tests {
     #[test]
     fn test_pkg_config_looks_in_the_sysroot_of_the_target() {
         let sysroot = Path::new("/toolchain/x86_64-linux-gnu");
-        let separator = if cfg!(windows) { ";" } else { ":" };
-        let dirs: Vec<String> = [
+        // Compared as paths: the separator of the list and the spelling of a
+        // directory are those of the host
+        let dirs: Vec<PathBuf> = [
             "usr/local/lib/pkgconfig",
             "usr/local/share/pkgconfig",
             "usr/lib/pkgconfig",
@@ -649,9 +650,10 @@ mod tests {
             "lib/pkgconfig",
         ]
         .iter()
-        .map(|dir| format!("/toolchain/x86_64-linux-gnu/{dir}"))
+        .map(|dir| sysroot.join(dir))
         .collect();
-        assert_eq!(pkg_config_dirs(sysroot), dirs.join(separator));
+        let listed: Vec<PathBuf> = std::env::split_paths(&pkg_config_dirs(sysroot)).collect();
+        assert_eq!(listed, dirs);
 
         let mut env = CrossEnv::new();
         setup_pkg_config_sysroot(&mut env, sysroot);
@@ -711,8 +713,13 @@ mod tests {
     fn test_the_static_libgcc_comes_from_the_directory_of_gcc() {
         let root =
             std::env::temp_dir().join(format!("cargo-cross-lib-paths-{}", std::process::id()));
-        let gcc_lib = root.join("lib/gcc/powerpc-unknown-freebsd13/16.2.0");
-        let target_lib = root.join("powerpc-unknown-freebsd13/lib");
+        // Joined piece by piece: a directory is spelled as the host spells it
+        let gcc_lib = root
+            .join("lib")
+            .join("gcc")
+            .join("powerpc-unknown-freebsd13")
+            .join("16.2.0");
+        let target_lib = root.join("powerpc-unknown-freebsd13").join("lib");
         std::fs::create_dir_all(&gcc_lib).unwrap();
         std::fs::create_dir_all(&target_lib).unwrap();
 

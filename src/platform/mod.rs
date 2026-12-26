@@ -998,9 +998,14 @@ mod tests {
 
     #[test]
     fn test_to_cmake_path_with_dots() {
-        // Paths with . and .. should be preserved
+        // .. is kept and the path leads where it did; a lone . is dropped on
+        // a host of Windows on the way, where the path is rebuilt
         let path = Path::new("../project/./src");
-        assert_eq!(to_cmake_path(path), "../project/./src");
+        let converted = to_cmake_path(path);
+        assert_eq!(Path::new(&converted), path);
+        if cfg!(not(windows)) {
+            assert_eq!(converted, "../project/./src");
+        }
     }
 
     #[test]
