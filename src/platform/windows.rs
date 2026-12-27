@@ -248,6 +248,28 @@ fn join_env_paths(dirs: &[PathBuf]) -> String {
         .join(";")
 }
 
+/// The arguments of bindgen for a target of the LLVM toolchain: the triple
+/// under the name clang knows, the C++ headers, then the C headers.
+///
+/// libclang reads no configuration of the target, so the driver's directories
+/// are named here. The C++ headers are kept under the triple as the driver
+/// normalizes it, without the vendor, and come before the C headers, as the
+/// driver orders them: the wrappers of libc++ include those with
+/// include_next and are looked for first.
+fn gnullvm_bindgen_args(toolchain_dir: &Path, arch: Arch) -> [String; 4] {
+    let clang_include = toolchain_dir.join("clang").join("include");
+    let headers_triple = format!("{}-w64-windows-gnu", arch.as_str());
+    let cxx = |directory: &Path| format!("-isystem{}", to_cmake_path(directory));
+    [
+        format!("--target={}-w64-mingw32", arch.as_str()),
+        cxx(&clang_include.join(headers_triple).join("c++").join("v1")),
+        cxx(&clang_include.join("c++").join("v1")),
+        cxx(&toolchain_dir
+            .join(format!("{}-w64-mingw32", arch.as_str()))
+            .join("include")),
+    ]
+}
+
 /// Setup the clang toolchain of cross-make for a Windows LLVM target; the
 /// toolchain brings the CRT, winpthreads and the LLVM C++ runtime for the
 /// mingw targets, so no SDK is needed
@@ -316,16 +338,7 @@ async fn setup_gnullvm(
     // libclang rejects the triple of a gnullvm target, which bindgen hands it
     // as it finds no other: clang knows the target under the name of mingw,
     // whose headers the toolchain keeps next to the libraries
-    env.set_bindgen_args(
-        rust_target,
-        [
-            format!("--target={bin_prefix}"),
-            format!(
-                "-isystem{}",
-                to_cmake_path(&toolchain_dir.join(&bin_prefix).join("include"))
-            ),
-        ],
-    );
+    env.set_bindgen_args(rust_target, gnullvm_bindgen_args(&toolchain_dir, arch));
 
     // Set CROSS_COMPILE prefix for cc crate and other build systems
     setup_cross_compile_prefix(&mut env, &bin_prefix);
@@ -449,6 +462,30 @@ async fn setup_mingw(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // The C++ headers come before the C headers, where the driver puts them
+    #[test]
+    fn test_bindgen_arguments_of_the_gnullvm_targets() {
+        let toolchain = Path::new("/toolchains/clang");
+        assert_eq!(
+            gnullvm_bindgen_args(toolchain, Arch::X86_64),
+            [
+                "--target=x86_64-w64-mingw32",
+                "-isystem/toolchains/clang/clang/include/x86_64-w64-windows-gnu/c++/v1",
+                "-isystem/toolchains/clang/clang/include/c++/v1",
+                "-isystem/toolchains/clang/x86_64-w64-mingw32/include",
+            ]
+        );
+        assert_eq!(
+            gnullvm_bindgen_args(toolchain, Arch::Aarch64),
+            [
+                "--target=aarch64-w64-mingw32",
+                "-isystem/toolchains/clang/clang/include/aarch64-w64-windows-gnu/c++/v1",
+                "-isystem/toolchains/clang/clang/include/c++/v1",
+                "-isystem/toolchains/clang/aarch64-w64-mingw32/include",
+            ]
+        );
+    }
 
     #[test]
     fn test_include_flags_of_the_msvc_targets() {
