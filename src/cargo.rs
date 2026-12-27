@@ -1134,21 +1134,32 @@ mod tests {
     }
 
     // A target of Windows names its resource compiler by name, as the other
-    // tools: CMake finds it on the path of the environment. A target that
-    // names none leaves the search of CMake alone.
+    // tools. A bare name is looked up in the directories of the toolchain and
+    // written as a path, so that a later build finds it without the
+    // environment; found nowhere, it stays a name for the path of the
+    // environment. A target that names none leaves the search of CMake alone.
     #[test]
     fn test_the_toolchain_file_names_the_resource_compiler_of_the_target() {
         let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("cargo-cross-rc-compiler-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let windres = directory.join("x86_64-w64-mingw32-windres");
+        std::fs::write(&windres, "windres").unwrap();
         let mut env = CrossEnv::new();
+        env.add_path(&directory);
         env.set_cmake_rc_compiler("x86_64-w64-mingw32-windres");
         let rendered = render_cmake_toolchain_file(target_config, &env);
 
         assert!(
-            rendered.contains(
-                "set(CMAKE_RC_COMPILER \"x86_64-w64-mingw32-windres\" CACHE FILEPATH \"RC compiler\" FORCE)"
-            ),
+            rendered.contains(&format!(
+                "set(CMAKE_RC_COMPILER \"{}\" CACHE FILEPATH \"RC compiler\" FORCE)",
+                windres.display()
+            )),
             "{rendered}"
         );
+        let _ = std::fs::remove_dir_all(&directory);
 
         let rendered = render_cmake_toolchain_file(target_config, &CrossEnv::new());
         assert!(!rendered.contains("CMAKE_RC_COMPILER"), "{rendered}");
@@ -1211,26 +1222,39 @@ mod tests {
     // optimization with, by name as the archiver and the indexer of the
     // target are: CMake looks for llvm-ar and llvm-ranlib behind the prefix
     // of the compiler, names the toolchain does not have, and takes LTO for
-    // unsupported without them. A target that names none leaves the search
-    // of CMake alone.
+    // unsupported without them. A bare name is written as the path of the
+    // tool in the directories of the toolchain. A target that names none
+    // leaves the search of CMake alone.
     #[test]
     fn test_the_toolchain_file_names_the_archivers_of_interprocedural_optimization() {
         let target_config = get_target_config("x86_64-pc-windows-gnullvm").unwrap();
+        let directory =
+            std::env::temp_dir().join(format!("cargo-cross-ipo-archivers-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&directory);
+        std::fs::create_dir_all(&directory).unwrap();
+        let ar = directory.join("x86_64-w64-mingw32-ar");
+        let ranlib = directory.join("x86_64-w64-mingw32-ranlib");
+        std::fs::write(&ar, "ar").unwrap();
+        std::fs::write(&ranlib, "ranlib").unwrap();
         let mut env = CrossEnv::new();
+        env.add_path(&directory);
         env.set_cmake_compiler_ar("x86_64-w64-mingw32-ar");
         env.set_cmake_compiler_ranlib("x86_64-w64-mingw32-ranlib");
         let rendered = render_cmake_toolchain_file(target_config, &env);
+        let _ = std::fs::remove_dir_all(&directory);
 
         for language in ["C", "CXX"] {
             assert!(
                 rendered.contains(&format!(
-                    "set(CMAKE_{language}_COMPILER_AR \"x86_64-w64-mingw32-ar\")"
+                    "set(CMAKE_{language}_COMPILER_AR \"{}\")",
+                    ar.display()
                 )),
                 "{rendered}"
             );
             assert!(
                 rendered.contains(&format!(
-                    "set(CMAKE_{language}_COMPILER_RANLIB \"x86_64-w64-mingw32-ranlib\")"
+                    "set(CMAKE_{language}_COMPILER_RANLIB \"{}\")",
+                    ranlib.display()
                 )),
                 "{rendered}"
             );

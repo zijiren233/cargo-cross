@@ -444,7 +444,11 @@ fn quote_arguments_with_a_space(lines: &mut Vec<String>, variable: &str, flags: 
 
 fn resolve_tool_path(tool: &str, extra_path: &[PathBuf]) -> PathBuf {
     let tool_path = Path::new(tool);
-    if tool_path.is_absolute() || tool_path.parent().is_some() {
+    // The parent of a bare name is the empty path, which names no directory
+    let in_a_directory = tool_path
+        .parent()
+        .is_some_and(|parent| !parent.as_os_str().is_empty());
+    if tool_path.is_absolute() || in_a_directory {
         return tool_path.to_path_buf();
     }
 
@@ -995,6 +999,39 @@ fn glob_matches(pattern: &str, filename: &str) -> bool {
 mod tests {
     use super::*;
     use crate::config::Abi;
+
+    #[test]
+    fn test_a_bare_tool_is_looked_up_in_the_directories_of_the_toolchain() {
+        let dir =
+            std::env::temp_dir().join(format!("cargo-cross-tool-path-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let windres = dir.join("x86_64-w64-mingw32-windres");
+        std::fs::write(&windres, "windres").unwrap();
+        let directories = std::slice::from_ref(&dir);
+        // Found in the directories of the environment: the path comes back
+        assert_eq!(
+            resolve_tool_path("x86_64-w64-mingw32-windres", directories),
+            windres
+        );
+        // Found nowhere: the name stays, for the path of the environment
+        let not_there = "cargo-cross-no-such-tool-xyz";
+        assert_eq!(
+            resolve_tool_path(not_there, directories),
+            PathBuf::from(not_there)
+        );
+        // A name with a directory and an absolute path are taken as they are
+        assert_eq!(
+            resolve_tool_path("bin/windres", directories),
+            PathBuf::from("bin/windres")
+        );
+        assert_eq!(
+            resolve_tool_path(&windres.display().to_string(), &[]),
+            windres
+        );
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     // The rule of the SDK lookup: a release asked for and installed, one
     // asked for and not installed, and no SDK at all
