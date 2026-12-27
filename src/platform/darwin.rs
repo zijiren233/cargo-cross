@@ -161,9 +161,7 @@ async fn setup_osxcross(
 
     // Download osxcross if not present
     if !osxcross_dir.join("bin").exists() {
-        let ubuntu_version = super::get_ubuntu_version()
-            .await
-            .unwrap_or_else(|| "20.04".to_string());
+        let ubuntu_version = super::package_release_of_the_host().await;
         let url_arch = if host_arch_name == "amd64" {
             "x86_64"
         } else {

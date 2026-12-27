@@ -822,17 +822,106 @@ pub fn setup_darwin_linker_library_path(env: &mut CrossEnv, compiler_dir: &Path)
     }
 }
 
-/// Get Ubuntu version from `lsb_release` (used for Linux cross-compilation downloads)
-pub async fn get_ubuntu_version() -> Option<String> {
-    let output = Command::new("lsb_release").arg("-rs").output().await.ok()?;
+/// A release as a pair of numbers, the major and the minor
+type Release = (u8, u8);
 
-    if output.status.success() {
-        let version = String::from_utf8_lossy(&output.stdout).trim().to_string();
-        if version.contains('.') {
-            return Some(version);
+/// The releases of Ubuntu the packages of the Apple toolchains are published
+/// for, each with the release of Ubuntu and the release of glibc it was
+/// built on
+const PACKAGE_RELEASES: [(&str, Release, Release); 3] = [
+    ("20.04", (20, 4), (2, 31)),
+    ("22.04", (22, 4), (2, 35)),
+    ("24.04", (24, 4), (2, 39)),
+];
+
+/// The release after those. The release of glibc it was built on is not
+/// named here: a host of Ubuntu of that release or of a later one takes it
+/// alone.
+const LATEST_PACKAGE_RELEASE: (&str, (u8, u8)) = ("26.04", (26, 4));
+
+/// The release of Ubuntu whose package of the Apple toolchains runs on this
+/// host.
+///
+/// A package built on a release needs the glibc of that release or a newer
+/// one. A host of Ubuntu takes the newest package of its release or of one
+/// before it; a host of another distribution takes the newest package built
+/// on a glibc not newer than its own. By the number of the distribution
+/// alone a host was taken for one none of the packages is for: Debian has
+/// the number 12 or 13, which gave the package of 20.04 whatever its glibc
+/// was, and a release of Ubuntu the packages are not published for, as
+/// 24.10, gave a file that is not there.
+pub async fn package_release_of_the_host() -> &'static str {
+    let ubuntu = match (
+        lsb_release("-is").await.as_deref(),
+        lsb_release("-rs").await.as_deref(),
+    ) {
+        (Some("Ubuntu"), Some(version)) => parse_version(version),
+        _ => None,
+    };
+    choose_package_release(glibc_release().await, ubuntu)
+}
+
+/// A line of `lsb_release` for a flag of it
+async fn lsb_release(flag: &str) -> Option<String> {
+    let output = Command::new("lsb_release").arg(flag).output().await.ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    (!text.is_empty()).then_some(text)
+}
+
+/// The release of glibc of the host, as `ldd --version` names it in its
+/// first line; none where there is no glibc, as on Alpine or a host that is
+/// not Linux
+async fn glibc_release() -> Option<(u8, u8)> {
+    let output = Command::new("ldd").arg("--version").output().await.ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&output.stdout);
+    parse_version(text.lines().next()?)
+}
+
+/// The first two numbers of the first line of a text, as a release
+fn parse_version(text: &str) -> Option<(u8, u8)> {
+    let mut numbers = text
+        .lines()
+        .next()?
+        .split(|character: char| !character.is_ascii_digit())
+        .filter(|part| !part.is_empty())
+        .map(|part| part.parse::<u8>().ok());
+    let major = numbers.next()??;
+    let minor = numbers.next()??;
+    Some((major, minor))
+}
+
+/// The package a host takes: by its release when it is Ubuntu, else by its
+/// glibc, among the packages whose glibc is named; the first release when
+/// nothing is known
+fn choose_package_release(glibc: Option<(u8, u8)>, ubuntu: Option<(u8, u8)>) -> &'static str {
+    if let Some(release) = ubuntu {
+        if release >= LATEST_PACKAGE_RELEASE.1 {
+            return LATEST_PACKAGE_RELEASE.0;
+        }
+        if let Some((package, ..)) = PACKAGE_RELEASES
+            .iter()
+            .rev()
+            .find(|(_, built, _)| *built <= release)
+        {
+            return package;
         }
     }
-    None
+    if let Some(glibc) = glibc {
+        if let Some((package, ..)) = PACKAGE_RELEASES
+            .iter()
+            .rev()
+            .find(|(.., built)| *built <= glibc)
+        {
+            return package;
+        }
+    }
+    "20.04"
 }
 
 /// Find an Apple SDK by version using xcrun and xcode-select
@@ -1004,6 +1093,58 @@ fn glob_matches(pattern: &str, filename: &str) -> bool {
 mod tests {
     use super::*;
     use crate::config::Abi;
+
+    // A package of the Apple toolchains built on a release of Ubuntu needs
+    // the glibc of that release: the host takes the newest it runs
+    #[test]
+    fn test_the_package_of_the_apple_toolchains_follows_the_host() {
+        // A host of Ubuntu: the newest package of its release or of one before it
+        for (release, package) in [
+            ((20, 4), "20.04"),
+            ((22, 10), "22.04"),
+            ((24, 4), "24.04"),
+            ((24, 10), "24.04"),
+            ((25, 10), "24.04"),
+            ((26, 4), "26.04"),
+            ((26, 10), "26.04"),
+        ] {
+            assert_eq!(
+                choose_package_release(Some((2, 41)), Some(release)),
+                package,
+                "Ubuntu {release:?}"
+            );
+        }
+        // Another distribution: the newest package built on a glibc not newer than its own
+        for (glibc, package) in [
+            ((2, 28), "20.04"),
+            ((2, 31), "20.04"),
+            ((2, 36), "22.04"),
+            ((2, 39), "24.04"),
+            ((2, 42), "24.04"),
+        ] {
+            assert_eq!(
+                choose_package_release(Some(glibc), None),
+                package,
+                "glibc {glibc:?}"
+            );
+        }
+        // Nothing known: the first release
+        assert_eq!(choose_package_release(None, None), "20.04");
+        // A host of Ubuntu from before the first release, as 18.04 with glibc 2.27
+        assert_eq!(
+            choose_package_release(Some((2, 27)), Some((18, 4))),
+            "20.04"
+        );
+
+        // The numbers are read where lsb_release and ldd write them
+        assert_eq!(parse_version("24.04\n"), Some((24, 4)));
+        assert_eq!(
+            parse_version("ldd (Ubuntu GLIBC 2.39-0ubuntu8.4) 2.39\nldd 2.39\n"),
+            Some((2, 39))
+        );
+        assert_eq!(parse_version("ldd (GNU libc) 2.36\n"), Some((2, 36)));
+        assert_eq!(parse_version("n/a"), None);
+    }
 
     #[test]
     fn test_a_bare_tool_is_looked_up_in_the_directories_of_the_toolchain() {

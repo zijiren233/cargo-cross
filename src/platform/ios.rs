@@ -162,9 +162,7 @@ async fn setup_ioscross(
     // Download compiler if not present
     if !compiler_dir.join("bin").join(&clang_name).exists() {
         let host_platform = host.download_platform();
-        let ubuntu_version = super::get_ubuntu_version()
-            .await
-            .unwrap_or_else(|| "20.04".to_string());
+        let ubuntu_version = super::package_release_of_the_host().await;
 
         let ios_sdk_type = if is_simulator {
             "iPhoneSimulator"
