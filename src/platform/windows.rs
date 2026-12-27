@@ -114,6 +114,13 @@ async fn setup_msvc(
     // Let build scripts find llvm-rc and llvm-ml
     env.add_path(&llvm_bin);
 
+    // A build script that compiles resources with winresource takes the
+    // compiler from CROSS_COMPILE, else from the name of the target, and
+    // runs windres under the prefix of the mingw target: the toolchain has
+    // it under that name in bin, which is not on the path of this setup
+    env.add_path(toolchain_dir.join("bin"));
+    setup_cross_compile_prefix(&mut env, &format!("{arch}-w64-mingw32"));
+
     // The headers of the CRT and of the SDK, and the target
     let splat = super::msvc_sdk::splat_dir(args);
     let mut flags = vec![format!("--target={triple}")];
