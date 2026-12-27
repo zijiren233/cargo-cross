@@ -293,6 +293,16 @@ async fn setup_gnullvm(
 
     let mut env = CrossEnv::new();
 
+    // The sysroot of the target, where the toolchain keeps its headers and
+    // libraries, is a root of the search of CMake as it is for the MinGW
+    // targets: without it find_path and find_library go on into the
+    // directories of the host and take a header or a library of the host for
+    // one of the target
+    let sysroot = toolchain_dir.join(format!("{}-w64-mingw32", arch.as_str()));
+    if sysroot.is_dir() {
+        env.set_sysroot(&sysroot);
+    }
+
     // The driver and the llvm tools under the name of the mingw target; the
     // driver reads the configuration of the target next to the real binary
     let bin_prefix = format!("{}-w64-mingw32", arch.as_str());
