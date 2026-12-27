@@ -104,6 +104,9 @@ pub async fn setup(
     );
     setup_generic_cmake_toolchain(&mut env);
 
+    // No runner is set up for these targets, as for those of Linux without an emulator
+    crate::runner::warn_without_runner(&env, args, rust_target, "no emulator runs it here");
+
     color::log_success(&format!(
         "Configured NetBSD toolchain for {}",
         color::yellow(rust_target)

@@ -42,6 +42,20 @@ async fn setup_native(
     // Setup Rosetta runner for x86_64 targets on ARM macOS
     if should_setup_runner(args) {
         runner::setup_rosetta_runner(&mut env, arch, rust_target, host);
+        // The binary of another architecture than the host runs here through
+        // Rosetta 2 alone
+        let native = matches!(
+            (arch, host.arch),
+            (Arch::X86_64, "x86_64") | (Arch::Aarch64, "aarch64")
+        );
+        if !native {
+            runner::warn_without_runner(
+                &env,
+                args,
+                rust_target,
+                "only the x86_64 targets run through Rosetta 2",
+            );
+        }
     }
 
     // Priority: MACOS_SDK_PATH > MACOS_SDK_VERSION > system default

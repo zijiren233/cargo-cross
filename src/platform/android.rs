@@ -180,6 +180,15 @@ pub async fn setup(
         );
     }
 
+    // No runner is set up for these targets: the binaries need a device or
+    // an emulator, as those of iOS do
+    crate::runner::warn_without_runner(
+        &env,
+        args,
+        rust_target,
+        "they need a device or an emulator",
+    );
+
     color::log_success(&format!(
         "Configured Android toolchain for {}",
         color::yellow(rust_target)
