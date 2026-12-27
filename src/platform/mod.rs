@@ -822,6 +822,14 @@ pub fn setup_darwin_linker_library_path(env: &mut CrossEnv, compiler_dir: &Path)
     }
 }
 
+/// Hand the SDK of an Apple target to bindgen: libclang finds the headers
+/// of the system through the SDK alone. The driver of clang asks xcrun for
+/// it, which libclang does not, and a header of the system is not found
+/// without it.
+pub fn set_bindgen_sdkroot(env: &mut CrossEnv, rust_target: &str, sdk: &Path) {
+    env.set_bindgen_args(rust_target, [format!("-isysroot{}", to_cmake_path(sdk))]);
+}
+
 /// A release as a pair of numbers, the major and the minor
 type Release = (u8, u8);
 

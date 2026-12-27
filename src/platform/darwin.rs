@@ -6,7 +6,9 @@ use crate::config::{Arch, HostPlatform, TargetConfig};
 use crate::download::download_and_extract;
 use crate::env::CrossEnv;
 use crate::error::{CrossError, Result};
-use crate::platform::{setup_cmake, setup_generic_cmake_toolchain, should_setup_runner};
+use crate::platform::{
+    set_bindgen_sdkroot, setup_cmake, setup_generic_cmake_toolchain, should_setup_runner,
+};
 use crate::runner;
 
 /// Setup Darwin cross-compilation environment
@@ -79,6 +81,7 @@ async fn setup_native(
 
     if let Some(ref sdk) = sdk_path {
         env.set_sdkroot(sdk);
+        set_bindgen_sdkroot(&mut env, rust_target, sdk);
         env.add_link_arg(format!("--sysroot={}", sdk.display()));
         match asked_for {
             // The release is not installed: the SDK of the system is taken
@@ -248,6 +251,7 @@ async fn setup_osxcross(
                 let sdk_path = entry.path();
                 sdk_taken = Some(sdk_path.clone());
                 env.set_sdkroot(&sdk_path);
+                set_bindgen_sdkroot(&mut env, rust_target, &sdk_path);
                 env.add_link_arg(format!("--sysroot={}", sdk_path.display()));
                 break;
             }

@@ -6,7 +6,7 @@ use crate::config::{Arch, HostPlatform, Os, TargetConfig};
 use crate::download::download_and_extract;
 use crate::env::CrossEnv;
 use crate::error::{CrossError, Result};
-use crate::platform::{setup_cmake, setup_generic_cmake_toolchain};
+use crate::platform::{set_bindgen_sdkroot, setup_cmake, setup_generic_cmake_toolchain};
 
 /// Setup iOS cross-compilation environment
 pub async fn setup(
@@ -70,6 +70,7 @@ async fn setup_native(
 
     if let Some(ref sdk) = sdk_path {
         env.set_sdkroot(sdk);
+        set_bindgen_sdkroot(&mut env, rust_target, sdk);
         env.add_link_arg(format!("--sysroot={}", sdk.display()));
         match asked_for {
             // The release is not installed: the SDK of the system is taken
@@ -215,6 +216,7 @@ async fn setup_ioscross(
             if path.is_dir() {
                 sdk_taken = Some(path.clone());
                 env.set_sdkroot(&path);
+                set_bindgen_sdkroot(&mut env, rust_target, &path);
                 break;
             }
         }
