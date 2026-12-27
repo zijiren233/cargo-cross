@@ -152,9 +152,10 @@ async fn setup_msvc(
 
     // The tests of CMake build in projects of their own, which get the flags
     // of the cc crate neither from the environment nor from the command line:
-    // there clang-cl compiles for the host, and the test of interprocedural
-    // optimization archives objects of the machine of the host as a library
-    // of the target. The target given to CMake itself reaches them.
+    // there clang-cl compiles for its default triple, x86_64-pc-windows-msvc,
+    // and the test of interprocedural optimization archives objects of the
+    // machine of that triple as a library of the target. The target given to
+    // CMake itself reaches them.
     env.set_cmake_compiler_target(triple);
 
     // The C++ runtime is the one of the CRT
