@@ -560,6 +560,11 @@ pub fn setup_cmake(
 ) {
     // User specified generator - use it on any platform
     if let Some(g) = cmake_generator {
+        if target_is_msvc && !g.contains("Ninja") && !g.contains("NMake") {
+            color::log_warning(
+                "The cmake crate hands the platform of Visual Studio to every generator but Ninja and NMake, and the other generators refuse it: the CMake builds of a target of the MSVC ABI fail to configure",
+            );
+        }
         env.extra_env
             .insert("CMAKE_GENERATOR".to_string(), g.to_string());
         return;
