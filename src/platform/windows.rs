@@ -208,11 +208,12 @@ async fn setup_msvc(
 
 /// The directories of the headers in a splat of the SDK: clang-cl, bindgen
 /// and the resource compiler all need them
-const SDK_INCLUDES: [&str; 4] = [
+const SDK_INCLUDES: [&str; 5] = [
     "crt/include",
     "sdk/include/ucrt",
     "sdk/include/um",
     "sdk/include/shared",
+    "sdk/include/winrt",
 ];
 
 /// The headers of the CRT and of the SDK as flags for both drivers of clang:
@@ -473,6 +474,10 @@ mod tests {
                 "-internal-isystem",
                 "-Xclang",
                 dir("sdk/include/shared").as_str(),
+                "-Xclang",
+                "-internal-isystem",
+                "-Xclang",
+                dir("sdk/include/winrt").as_str(),
             ]
         );
     }
