@@ -1155,7 +1155,8 @@ mod tests {
         assert!(
             rendered.contains(&format!(
                 "set(CMAKE_RC_COMPILER \"{}\" CACHE FILEPATH \"RC compiler\" FORCE)",
-                windres.display()
+                // the path as the file writes it: with forward slashes
+                windres.display().to_string().replace('\\', "/")
             )),
             "{rendered}"
         );
@@ -1247,14 +1248,15 @@ mod tests {
             assert!(
                 rendered.contains(&format!(
                     "set(CMAKE_{language}_COMPILER_AR \"{}\")",
-                    ar.display()
+                    // the path as the file writes it: with forward slashes
+                    ar.display().to_string().replace('\\', "/")
                 )),
                 "{rendered}"
             );
             assert!(
                 rendered.contains(&format!(
                     "set(CMAKE_{language}_COMPILER_RANLIB \"{}\")",
-                    ranlib.display()
+                    ranlib.display().to_string().replace('\\', "/")
                 )),
                 "{rendered}"
             );
