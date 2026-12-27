@@ -8,8 +8,8 @@ use crate::env::{
 };
 use crate::error::Result;
 use crate::platform::{
-    get_linux_bin_prefix, get_linux_folder_name, link_target_tools, setup_cmake,
-    setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner,
+    get_linux_bin_prefix, get_linux_folder_name, link_static_cxx_runtime, link_target_tools,
+    setup_cmake, setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner,
 };
 use crate::runner;
 
@@ -60,6 +60,14 @@ pub async fn setup(
     // that look them up that way
     if let Some(target_bin) = link_target_tools(&compiler_dir, &bin_prefix, rust_target).await {
         env.add_path(target_bin);
+    }
+
+    // The C++ runtime becomes part of the binary, so the directory with its
+    // static copy comes before the directories of the toolchain: one linked
+    // to the shared runtime of GCC needs that library in the release of the
+    // toolchain on every machine it runs on
+    if let Some(target_lib) = link_static_cxx_runtime(&compiler_dir, &bin_prefix).await {
+        env.add_library_search(target_lib);
     }
 
     // Add library search paths from gcc to rustc
