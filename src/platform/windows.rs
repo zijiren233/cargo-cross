@@ -7,7 +7,7 @@ use crate::config::{Arch, HostPlatform, Libc, TargetConfig};
 use crate::env::{set_gcc_lib_paths, setup_sysroot_env, CrossEnv};
 use crate::error::{CrossError, Result};
 use crate::platform::{
-    link_lib_archiver, link_static_cxx_runtime, link_target_tools, setup_cmake,
+    dlltool_flag, link_lib_archiver, link_static_cxx_runtime, link_target_tools, setup_cmake,
     setup_cross_compile_prefix, setup_generic_cmake_toolchain, should_setup_runner, to_cmake_path,
 };
 use crate::runner;
@@ -276,6 +276,11 @@ async fn setup_gnullvm(
     env.set_linker(&clang);
     env.add_path(toolchain_dir.join("bin"));
     env.add_path(toolchain_dir.join("clang").join("bin"));
+    if host.is_windows() {
+        if let Some(flag) = dlltool_flag(&toolchain_dir.join("bin"), &bin_prefix, exe_ext) {
+            env.add_rustflag(flag);
+        }
+    }
 
     // The cmake crate names the resource compiler after the C compiler, whose
     // name it takes with gcc replaced by windres: the driver of the LLVM
@@ -389,6 +394,11 @@ async fn setup_mingw(
     // that look them up that way
     if let Some(target_bin) = link_target_tools(&compiler_dir, &bin_prefix, rust_target).await {
         env.add_path(target_bin);
+    }
+    if host.is_windows() {
+        if let Some(flag) = dlltool_flag(&bin_dir, &bin_prefix, exe_ext) {
+            env.add_rustflag(flag);
+        }
     }
 
     // The C++ runtime becomes part of the binary, so the directory with its

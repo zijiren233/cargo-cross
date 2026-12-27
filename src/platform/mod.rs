@@ -688,6 +688,19 @@ fn finds_programs_next_to_itself(name: &str) -> bool {
         .any(|start| name.starts_with(start))
 }
 
+/// The flag that names the dlltool of a toolchain to rustc. rustc makes the
+/// import library of a raw-dylib with dlltool, and on a host of Windows it
+/// looks for that tool by its bare name, where the toolchains name it after
+/// the target. `-Cdlltool` comes before that lookup. Returns nothing when the
+/// toolchain has no dlltool.
+#[must_use]
+pub fn dlltool_flag(bin_dir: &Path, bin_prefix: &str, exe_ext: &str) -> Option<String> {
+    let dlltool = bin_dir.join(format!("{bin_prefix}-dlltool{exe_ext}"));
+    dlltool
+        .is_file()
+        .then(|| format!("-Cdlltool={}", dlltool.display()))
+}
+
 /// Put the static C++ runtime of a GCC toolchain ahead of its shared one:
 /// a link to `<compiler_dir>/<prefix>/lib/libstdc++.a` in
 /// `<compiler_dir>/target-lib`, a directory to search before the toolchain.
@@ -1387,6 +1400,27 @@ mod tests {
         std::fs::write(llvm_bin.join("llvm-ar.exe"), "archiver").unwrap();
         let link = link_lib_archiver(&dir, &llvm_bin, ".exe").await.unwrap();
         assert_eq!(link, dir.join("cmake-bin").join("llvm-lib.exe"));
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_the_dlltool_flag_names_the_tool_of_the_toolchain() {
+        let dir = std::env::temp_dir().join(format!("cargo-cross-dlltool-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let bin = dir.join("bin");
+        // A toolchain without dlltool gives no flag
+        assert_eq!(dlltool_flag(&bin, "x86_64-w64-mingw32", ".exe"), None);
+
+        std::fs::create_dir_all(&bin).unwrap();
+        let dlltool = bin.join("x86_64-w64-mingw32-dlltool.exe");
+        std::fs::write(&dlltool, "dlltool").unwrap();
+        assert_eq!(
+            dlltool_flag(&bin, "x86_64-w64-mingw32", ".exe"),
+            Some(format!("-Cdlltool={}", dlltool.display()))
+        );
+        // The dlltool of another target is not taken
+        assert_eq!(dlltool_flag(&bin, "i686-w64-mingw32", ".exe"), None);
 
         let _ = std::fs::remove_dir_all(&dir);
     }
