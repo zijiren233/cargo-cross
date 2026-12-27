@@ -89,6 +89,11 @@ async fn setup_native(
     );
     setup_generic_cmake_toolchain(&mut env);
 
+    // The minimum version of macOS for the C code as on the path of
+    // osxcross, so that rustc and the C code agree on the symbols the system
+    // has; rustc follows a value of the user
+    env.set_default_env("MACOSX_DEPLOYMENT_TARGET", "10.12");
+
     color::log_success(&format!(
         "Using native macOS toolchain for {}",
         color::yellow(rust_target)
