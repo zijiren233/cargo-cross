@@ -261,7 +261,7 @@ This action can run on the following GitHub Actions runners or local platforms:
 | **Linux** | mips64el | Self-hosted runners | ✅ Yes |
 | **Linux** | loongarch64 | Self-hosted runners | ✅ Yes |
 | **macOS** | x86_64 (Intel) | `macos-15-intel` | ✅ Yes |
-| **macOS** | aarch64 (Apple Silicon) | `macos-15` | ✅ Yes |
+| **macOS** | aarch64 (Apple Silicon) | `macos-26`, `macos-15` | ✅ Yes |
 | **Windows** | x86_64 | `windows-latest` | ✅ Yes |
 
 ### Recommended Usage
