@@ -195,24 +195,9 @@ jobs:
       - name: Name the directory of the toolchains
         run: echo "TOOLCHAINS=$RUNNER_TEMP/toolchains" >> "$GITHUB_ENV"
 
-      - name: Build for the targets of Linux and Android
-        uses: ./
-        with:
-          command: build
-          profile: release
-          toolchain: nightly
-          target: ${{ env.LINUX_TARGETS }}
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
-          skip-cache: true
-
-      # The size of the toolchains of the group and the room left on the disk
-      # go to the log, before the toolchains make room for the next group
-      - name: Remove the toolchains
-        run: |
-          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
-          rm -rf "$TOOLCHAINS"
-          df -h "$RUNNER_TEMP" | tail -n 1
-
+      # The targets of Windows come first: their toolchains and the SDK of
+      # Microsoft are the largest, and the disk of the runner is emptiest at
+      # the start
       - name: Build for the targets of Windows
         uses: ./
         with:
@@ -320,6 +305,25 @@ jobs:
           working-directory: tests/fixtures/hello-bindgen
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
+          cross-compiler-dir: ${{ env.TOOLCHAINS }}
+          skip-cache: true
+
+      # The size of the toolchains of the group and the room left on the disk
+      # go to the log, before the toolchains make room for the next group
+      - name: Remove the toolchains
+        run: |
+          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
+          rm -rf "$TOOLCHAINS"
+          df -h "$RUNNER_TEMP" | tail -n 1
+
+      # Linux and Android: the toolchains of GCC and the NDK
+      - name: Build for the targets of Linux and Android
+        uses: ./
+        with:
+          command: build
+          profile: release
+          toolchain: nightly
+          target: ${{ env.LINUX_TARGETS }}
           cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
