@@ -25,12 +25,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
-  # Test cross-compilation on Linux and macOS. The host of macOS takes
-  # several families of targets in one job: its runners are few, a job that
-  # waits for one is cancelled by GitHub after a while, and the groups keep
-  # each job under the disk of the runner
+  # Test cross-compilation on Linux. The host of macOS has a job of its own,
+  # test-macos
   test-action:
-    name: Test on ${{ matrix.os }}${{ matrix.group && format(' ({0})', matrix.group) || '' }}
+    name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     strategy:
@@ -94,68 +92,13 @@ jobs:
               arm-linux-androideabi
               aarch64-linux-android
               riscv64-linux-android
-          # The targets of Linux and of Android: the toolchains of GCC and the
-          # NDK
-          - os: macos-26
-            group: linux
-            target: |
-              x86_64-unknown-linux-musl
-              aarch64-unknown-linux-musl
-              armv7-unknown-linux-musleabihf
-              x86_64-unknown-linux-gnu
-              aarch64-unknown-linux-gnu
-              armv7-unknown-linux-gnueabihf
-              i686-linux-android
-              x86_64-linux-android
-              armv7-linux-androideabi
-              arm-linux-androideabi
-              aarch64-linux-android
-              riscv64-linux-android
-          # The targets of Windows: the toolchains of GCC and of LLVM, and the
-          # SDK of Microsoft
-          - os: macos-26
-            group: windows
-            target: |
-              i686-pc-windows-gnu
-              x86_64-pc-windows-gnu
-              x86_64-pc-windows-gnullvm
-              aarch64-pc-windows-gnullvm
-              x86_64-pc-windows-msvc
-              aarch64-pc-windows-msvc
-          # FreeBSD and NetBSD, with their systems
-          - os: macos-26
-            group: bsd
-            target: |
-              x86_64-unknown-freebsd
-              aarch64-unknown-freebsd
-              riscv64gc-unknown-freebsd
-              x86_64-unknown-netbsd
-              sparc64-unknown-netbsd
-              i686-unknown-netbsd
-              powerpc-unknown-netbsd
-              powerpc-unknown-freebsd
-          # macOS and iOS, with their SDKs
-          - os: macos-26
-            group: apple
-            target: |
-              x86_64-apple-darwin
-              x86_64h-apple-darwin
-              aarch64-apple-darwin
-              x86_64-apple-ios
-              aarch64-apple-ios
-              aarch64-apple-ios-sim
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
 
       - name: Install nasm (Linux)
-        if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y nasm
-
-      - name: Install nasm (macOS)
-        if: runner.os == 'macOS'
-        run: brew install nasm
 
       - name: Build using action
         uses: ./
@@ -184,11 +127,157 @@ jobs:
             fi
           done <<< "${{ matrix.target }}"
 
-      # The unit tests of the host of macOS run here, in the job of Linux and
-      # Android: a runner of macOS is harder to get than one of Linux, so the
-      # host has one job fewer
+  # The host of macOS in one job. Its runners are few, and GitHub cancels a
+  # job that waits for one for long: the fixtures of the host are built here,
+  # one group of targets at a time, and the unit tests close the job. The
+  # toolchains of a group are removed before the next one is set up, as all
+  # of them together would not fit on the disk of the runner
+  test-macos:
+    name: Test on macos-26
+    runs-on: macos-26
+    timeout-minutes: 240
+    env:
+      # Linux and Android: the toolchains of GCC and the NDK
+      LINUX_TARGETS: |
+        x86_64-unknown-linux-musl
+        aarch64-unknown-linux-musl
+        armv7-unknown-linux-musleabihf
+        x86_64-unknown-linux-gnu
+        aarch64-unknown-linux-gnu
+        armv7-unknown-linux-gnueabihf
+        i686-linux-android
+        x86_64-linux-android
+        armv7-linux-androideabi
+        arm-linux-androideabi
+        aarch64-linux-android
+        riscv64-linux-android
+      # Windows: the toolchains of GCC and of LLVM, and the SDK of Microsoft
+      WINDOWS_TARGETS: |
+        i686-pc-windows-gnu
+        x86_64-pc-windows-gnu
+        x86_64-pc-windows-gnullvm
+        aarch64-pc-windows-gnullvm
+        x86_64-pc-windows-msvc
+        aarch64-pc-windows-msvc
+      # FreeBSD and NetBSD, with their systems
+      BSD_TARGETS: |
+        x86_64-unknown-freebsd
+        aarch64-unknown-freebsd
+        riscv64gc-unknown-freebsd
+        x86_64-unknown-netbsd
+        sparc64-unknown-netbsd
+        i686-unknown-netbsd
+        powerpc-unknown-netbsd
+        powerpc-unknown-freebsd
+      # macOS and iOS, with their SDKs
+      APPLE_TARGETS: |
+        x86_64-apple-darwin
+        x86_64h-apple-darwin
+        aarch64-apple-darwin
+        x86_64-apple-ios
+        aarch64-apple-ios
+        aarch64-apple-ios-sim
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Install nasm
+        run: brew install nasm
+
+      # The toolchains of a group go to a directory of their own, which the
+      # step after the group removes
+      - name: Name the directory of the toolchains
+        run: echo "TOOLCHAINS=$RUNNER_TEMP/toolchains" >> "$GITHUB_ENV"
+
+      - name: Build for the targets of Linux and Android
+        uses: ./
+        with:
+          command: build
+          profile: release
+          toolchain: nightly
+          target: ${{ env.LINUX_TARGETS }}
+          cross-compiler-dir: ${{ env.TOOLCHAINS }}
+          skip-cache: true
+
+      # The size of the toolchains of the group and the room left on the disk
+      # go to the log, before the toolchains make room for the next group
+      - name: Remove the toolchains
+        run: |
+          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
+          rm -rf "$TOOLCHAINS"
+          df -h "$RUNNER_TEMP" | tail -n 1
+
+      - name: Build for the targets of Windows
+        uses: ./
+        with:
+          command: build
+          profile: release
+          toolchain: nightly
+          target: ${{ env.WINDOWS_TARGETS }}
+          cross-compiler-dir: ${{ env.TOOLCHAINS }}
+          skip-cache: true
+
+      - name: Remove the toolchains
+        run: |
+          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
+          rm -rf "$TOOLCHAINS"
+          df -h "$RUNNER_TEMP" | tail -n 1
+
+      - name: Build for the targets of FreeBSD and NetBSD
+        uses: ./
+        with:
+          command: build
+          profile: release
+          toolchain: nightly
+          target: ${{ env.BSD_TARGETS }}
+          cross-compiler-dir: ${{ env.TOOLCHAINS }}
+          skip-cache: true
+
+      - name: Remove the toolchains
+        run: |
+          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
+          rm -rf "$TOOLCHAINS"
+          df -h "$RUNNER_TEMP" | tail -n 1
+
+      - name: Build for the targets of macOS and iOS
+        uses: ./
+        with:
+          command: build
+          profile: release
+          toolchain: nightly
+          target: ${{ env.APPLE_TARGETS }}
+          cross-compiler-dir: ${{ env.TOOLCHAINS }}
+          skip-cache: true
+
+      - name: Remove the toolchains
+        run: |
+          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
+          rm -rf "$TOOLCHAINS"
+          df -h "$RUNNER_TEMP" | tail -n 1
+
+      - name: Verify build artifacts
+        shell: bash
+        run: |
+          for name in LINUX_TARGETS WINDOWS_TARGETS BSD_TARGETS APPLE_TARGETS; do
+            targets=${!name}
+            while IFS= read -r target; do
+              [[ -z "$target" ]] && continue
+              if [[ "$target" == *"windows"* ]]; then
+                file="target/$target/release/cargo-cross.exe"
+              else
+                file="target/$target/release/cargo-cross"
+              fi
+              if [[ -f "$file" ]]; then
+                echo "✓ $file exists ($(du -h "$file" | cut -f1))"
+              else
+                echo "✗ $file not found"
+                exit 1
+              fi
+            done <<< "$targets"
+          done
+
       - name: Run the unit tests
-        if: matrix.group == 'linux'
         run: cargo test --locked
 
   # Test on Windows
