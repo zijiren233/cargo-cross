@@ -319,15 +319,17 @@ jobs:
             targets: |
               x86_64-pc-windows-msvc
               aarch64-pc-windows-msvc
+          # The host of macOS builds the crates for the four targets of Windows
+          # in one job, as its runners are few
           - os: macos-26
-            name: windows-llvm
+            name: windows
+            license: true
             targets: |
               x86_64-pc-windows-gnullvm
               aarch64-pc-windows-gnullvm
-          - os: macos-26
-            name: msvc
-            license: true
-            targets: |
+              x86_64-pc-windows-msvc
+              aarch64-pc-windows-msvc
+            debug-targets: |
               x86_64-pc-windows-msvc
               aarch64-pc-windows-msvc
           # 32-bit PowerPC goes through the linker wrapper and the libgcc of GCC
@@ -444,16 +446,19 @@ jobs:
           skip-cache: true
 
       # The debug profile: CMake would give its C code the debug runtime of
-      # the MSVC ABI, which the SDK does not have and rustc does not use
+      # the MSVC ABI, which the SDK does not have and rustc does not use. On
+      # macOS the four targets of Windows are in one job: this crate is built
+      # in the debug profile for the two of MSVC alone, which debug-targets
+      # names
       - name: Build the crate with a CMake dependency in the debug profile
-        if: matrix.name == 'msvc'
+        if: matrix.name == 'msvc' || matrix.name == 'windows'
         uses: ./
         with:
           command: build
           profile: debug
           toolchain: nightly
           working-directory: tests/fixtures/hello-cmake
-          target: ${{ matrix.targets }}
+          target: ${{ matrix.debug-targets || matrix.targets }}
           accept-license: true
           skip-cache: true
 
@@ -461,7 +466,7 @@ jobs:
       # compiler as the resource compiler of a target of Windows when no gcc
       # is in its name, so the toolchain file has to name one
       - name: Build the crate with a resource file
-        if: matrix.name == 'msvc' || matrix.name == 'windows-gnu' || matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir'
+        if: matrix.name == 'msvc' || matrix.name == 'windows-gnu' || matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir' || matrix.name == 'windows'
         uses: ./
         with:
           command: build
@@ -478,7 +483,7 @@ jobs:
       # left out: rustc links there with -fno-use-linker-plugin, which leaves
       # the bitcode of the library unread
       - name: Build the crate with a library built with interprocedural optimization
-        if: matrix.name == 'msvc' || matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir'
+        if: matrix.name == 'msvc' || matrix.name == 'windows-llvm' || matrix.name == 'windows-llvm-spaced-dir' || matrix.name == 'windows'
         uses: ./
         with:
           command: build
