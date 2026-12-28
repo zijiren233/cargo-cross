@@ -33,7 +33,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
         target:
           # Linux musl
           - |
@@ -91,7 +91,7 @@ jobs:
               arm-linux-androideabi
               aarch64-linux-android
               riscv64-linux-android
-          - os: macos-15
+          - os: macos-26
             target: |
               i686-linux-android
               x86_64-linux-android
@@ -231,7 +231,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-15, windows-latest]
+        os: [ubuntu-24.04, macos-26, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -266,12 +266,12 @@ jobs:
             targets: |
               x86_64-pc-windows-msvc
               aarch64-pc-windows-msvc
-          - os: macos-15
+          - os: macos-26
             name: windows-llvm
             targets: |
               x86_64-pc-windows-gnullvm
               aarch64-pc-windows-gnullvm
-          - os: macos-15
+          - os: macos-26
             name: msvc
             license: true
             targets: |
@@ -603,7 +603,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-15, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-latest]
         target:
           - x86_64-unknown-linux-musl
           - x86_64-unknown-linux-gnu
