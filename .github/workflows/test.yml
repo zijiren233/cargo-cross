@@ -25,15 +25,18 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
 
 jobs:
-  # Test cross-compilation on Linux and macOS
+  # Test cross-compilation on Linux and macOS. The host of macOS takes
+  # several families of targets in one job: its runners are few, a job that
+  # waits for one is cancelled by GitHub after a while, and the groups keep
+  # each job under the disk of the runner
   test-action:
-    name: Test on ${{ matrix.os }}
+    name: Test on ${{ matrix.os }}${{ matrix.group && format(' ({0})', matrix.group) || '' }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 240
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26]
+        os: [ubuntu-24.04, ubuntu-24.04-arm]
         target:
           # Linux musl
           - |
@@ -91,14 +94,56 @@ jobs:
               arm-linux-androideabi
               aarch64-linux-android
               riscv64-linux-android
+          # The targets of Linux and of Android: the toolchains of GCC and the
+          # NDK
           - os: macos-26
+            group: linux
             target: |
+              x86_64-unknown-linux-musl
+              aarch64-unknown-linux-musl
+              armv7-unknown-linux-musleabihf
+              x86_64-unknown-linux-gnu
+              aarch64-unknown-linux-gnu
+              armv7-unknown-linux-gnueabihf
               i686-linux-android
               x86_64-linux-android
               armv7-linux-androideabi
               arm-linux-androideabi
               aarch64-linux-android
               riscv64-linux-android
+          # The targets of Windows: the toolchains of GCC and of LLVM, and the
+          # SDK of Microsoft
+          - os: macos-26
+            group: windows
+            target: |
+              i686-pc-windows-gnu
+              x86_64-pc-windows-gnu
+              x86_64-pc-windows-gnullvm
+              aarch64-pc-windows-gnullvm
+              x86_64-pc-windows-msvc
+              aarch64-pc-windows-msvc
+          # FreeBSD and NetBSD, with their systems
+          - os: macos-26
+            group: bsd
+            target: |
+              x86_64-unknown-freebsd
+              aarch64-unknown-freebsd
+              riscv64gc-unknown-freebsd
+              x86_64-unknown-netbsd
+              sparc64-unknown-netbsd
+              i686-unknown-netbsd
+              powerpc-unknown-netbsd
+              powerpc-unknown-freebsd
+          # macOS and iOS, with their SDKs
+          - os: macos-26
+            group: apple
+            target: |
+              x86_64-apple-darwin
+              x86_64h-apple-darwin
+              aarch64-apple-darwin
+              x86_64-apple-ios
+              aarch64-apple-ios
+              aarch64-apple-ios-sim
 
     steps:
       - name: Checkout repository
