@@ -184,6 +184,13 @@ jobs:
             fi
           done <<< "${{ matrix.target }}"
 
+      # The unit tests of the host of macOS run here, in the job of Linux and
+      # Android: a runner of macOS is harder to get than one of Linux, so the
+      # host has one job fewer
+      - name: Run the unit tests
+        if: matrix.group == 'linux'
+        run: cargo test --locked
+
   # Test on Windows
   test-action-windows:
     name: Test on Windows
@@ -268,7 +275,8 @@ jobs:
 
   # The unit tests of the crate, on each host the action runs on: the paths
   # and the files written for the tools differ by host, and one of the tests
-  # has CMake read a toolchain file
+  # has CMake read a toolchain file. The host of macOS runs them in the job
+  # of its fixtures
   unit-tests:
     name: Unit tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
@@ -276,7 +284,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, macos-26, windows-latest]
+        os: [ubuntu-24.04, windows-latest]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
