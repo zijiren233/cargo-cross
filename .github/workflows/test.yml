@@ -191,9 +191,13 @@ jobs:
         run: brew install nasm
 
       # The toolchains of a group go to a directory of their own, which the
-      # step after the group removes
+      # step after the group removes. The room on the disk of the runner goes
+      # to the log first: the groups are cut to it
       - name: Name the directory of the toolchains
-        run: echo "TOOLCHAINS=$RUNNER_TEMP/toolchains" >> "$GITHUB_ENV"
+        run: |
+          echo "TOOLCHAINS=$RUNNER_TEMP/toolchains" >> "$GITHUB_ENV"
+          echo "free on the disk at the start of the job:"
+          df -h "$RUNNER_TEMP" | tail -n 1
 
       # The targets of Windows come first: their toolchains and the SDK of
       # Microsoft are the largest, and the disk of the runner is emptiest at
