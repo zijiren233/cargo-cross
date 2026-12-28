@@ -652,22 +652,42 @@ jobs:
           done
 
   # Real projects with native code, built by the binary of this repository on
-  # request and nightly; the table of the projects is tests/projects.tsv
+  # request and nightly; the table of the projects is tests/projects.tsv. A
+  # host builds the list in two jobs, one half each; the host of macOS builds
+  # both halves in one job, as its runners are few
   test-projects:
     name: Test projects on ${{ matrix.os }} (${{ matrix.target }}, part ${{ matrix.part }})
     if: github.event_name == 'schedule' || inputs.projects
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 180
+    timeout-minutes: ${{ matrix.timeout || 180 }}
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-24.04, ubuntu-24.04-arm, macos-26, windows-latest]
+        os: [ubuntu-24.04, ubuntu-24.04-arm, windows-latest]
         target:
           - x86_64-unknown-linux-musl
           - x86_64-unknown-linux-gnu
           - x86_64-pc-windows-gnu
           - x86_64-unknown-freebsd
         part: [0, 1]
+        include:
+          # Both halves of the list in one job, the second after the first
+          - os: macos-26
+            target: x86_64-unknown-linux-musl
+            part: 0+1
+            timeout: 300
+          - os: macos-26
+            target: x86_64-unknown-linux-gnu
+            part: 0+1
+            timeout: 300
+          - os: macos-26
+            target: x86_64-pc-windows-gnu
+            part: 0+1
+            timeout: 300
+          - os: macos-26
+            target: x86_64-unknown-freebsd
+            part: 0+1
+            timeout: 300
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -692,9 +712,17 @@ jobs:
           toolchain: stable
           skip-cache: true
 
+      # The halves of the list, one after the other where the job has two: the
+      # second runs after a failure in the first, and the exit of the step is
+      # the number of the builds that failed, as it is of the script
       - name: Build the projects
         shell: bash
-        run: scripts/test-projects.sh --group ${{ matrix.part }}/2 ${{ matrix.target }}
+        run: |
+          failed=0
+          for part in $(echo "${{ matrix.part }}" | tr '+' ' '); do
+            scripts/test-projects.sh --group "$part"/2 ${{ matrix.target }} || failed=$((failed + $?))
+          done
+          exit $((failed > 125 ? 125 : failed))
 
       - name: Report the results
         if: always()
