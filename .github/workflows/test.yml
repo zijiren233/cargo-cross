@@ -2,9 +2,9 @@ name: Test Cross-Compilation
 
 on:
   push:
-    branches: ["*"]
+    branches: ["**"]
   pull_request:
-    branches: ["*"]
+    branches: ["**"]
   workflow_dispatch:
     inputs:
       projects:
