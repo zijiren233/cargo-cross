@@ -11,9 +11,6 @@ on:
         description: Also build the real projects of tests/projects.tsv
         type: boolean
         default: false
-  # The whole suite nightly, the real projects included
-  schedule:
-    - cron: "0 18 * * *"
 
 # The token of the workflow reads the repository and nothing more
 permissions:
@@ -834,13 +831,14 @@ jobs:
             echo "✓ SDK $asked was taken"
           done
 
-  # Real projects with native code, built by the binary of this repository on
-  # request and nightly; the table of the projects is tests/projects.tsv. A
-  # host builds the list in two jobs, one half each; the host of macOS builds
-  # both halves in one job, as its runners are few
+  # Real projects with native code, built by the binary of this repository when
+  # the workflow is dispatched with the projects input; the table of the
+  # projects is tests/projects.tsv. A host builds the list in two jobs, one
+  # half each; the host of macOS builds both halves in one job, as its runners
+  # are few
   test-projects:
     name: Test projects on ${{ matrix.os }} (${{ matrix.target }}, part ${{ matrix.part }})
-    if: github.event_name == 'schedule' || inputs.projects
+    if: inputs.projects
     runs-on: ${{ matrix.os }}
     timeout-minutes: ${{ matrix.timeout || 180 }}
     strategy:
