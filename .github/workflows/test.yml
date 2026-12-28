@@ -128,8 +128,7 @@ jobs:
   # job that waits for one for long: the fixtures of the host are built here,
   # one group of targets at a time, with the crates with a dependency in C, in
   # C++ and in CMake after the targets of Windows, and the unit tests close
-  # the job. The toolchains of a group are removed before the next one is set
-  # up, as all of them together would not fit on the disk of the runner
+  # the job
   test-macos:
     name: Test on macos-26
     runs-on: macos-26
@@ -190,18 +189,9 @@ jobs:
       - name: Install nasm
         run: brew install nasm
 
-      # The toolchains of a group go to a directory of their own, which the
-      # step after the group removes. The room on the disk of the runner goes
-      # to the log first: the groups are cut to it
-      - name: Name the directory of the toolchains
-        run: |
-          echo "TOOLCHAINS=$RUNNER_TEMP/toolchains" >> "$GITHUB_ENV"
-          echo "free on the disk at the start of the job:"
-          df -h "$RUNNER_TEMP" | tail -n 1
-
-      # The targets of Windows come first: their toolchains and the SDK of
-      # Microsoft are the largest, and the disk of the runner is emptiest at
-      # the start
+      # The targets of Windows come first, and the crates with a dependency in
+      # C, in C++ and in CMake follow for four of them: their toolchains are
+      # set up once for both
       - name: Build for the targets of Windows
         uses: ./
         with:
@@ -209,7 +199,6 @@ jobs:
           profile: release
           toolchain: nightly
           target: ${{ env.WINDOWS_TARGETS }}
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       # The crates with a dependency in C, in C++ and in CMake, built for
@@ -223,7 +212,6 @@ jobs:
           working-directory: tests/fixtures/hello
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       - name: Build the crate with a C dependency
@@ -234,7 +222,6 @@ jobs:
           working-directory: tests/fixtures/hello-cc
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       - name: Build the crate with a C++ dependency
@@ -245,7 +232,6 @@ jobs:
           working-directory: tests/fixtures/hello-cpp
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       - name: Build the crate with a CMake dependency
@@ -256,7 +242,6 @@ jobs:
           working-directory: tests/fixtures/hello-cmake
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       # The debug profile: CMake would give its C code the debug runtime of
@@ -272,7 +257,6 @@ jobs:
             x86_64-pc-windows-msvc
             aarch64-pc-windows-msvc
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       # A resource file of the executable: the toolchain file has to name the
@@ -285,7 +269,6 @@ jobs:
           working-directory: tests/fixtures/hello-cmake-rc
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       # A library built with interprocedural optimization: CMake archives it
@@ -298,7 +281,6 @@ jobs:
           working-directory: tests/fixtures/hello-cmake-lto
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
 
       - name: Build the crate with bindings generated at build time
@@ -309,16 +291,7 @@ jobs:
           working-directory: tests/fixtures/hello-bindgen
           target: ${{ env.CRATE_TARGETS }}
           accept-license: true
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
-
-      # The size of the toolchains of the group and the room left on the disk
-      # go to the log, before the toolchains make room for the next group
-      - name: Remove the toolchains
-        run: |
-          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
-          rm -rf "$TOOLCHAINS"
-          df -h "$RUNNER_TEMP" | tail -n 1
 
       # Linux and Android: the toolchains of GCC and the NDK
       - name: Build for the targets of Linux and Android
@@ -328,16 +301,7 @@ jobs:
           profile: release
           toolchain: nightly
           target: ${{ env.LINUX_TARGETS }}
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
-
-      # The size of the toolchains of the group and the room left on the disk
-      # go to the log, before the toolchains make room for the next group
-      - name: Remove the toolchains
-        run: |
-          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
-          rm -rf "$TOOLCHAINS"
-          df -h "$RUNNER_TEMP" | tail -n 1
 
       - name: Build for the targets of FreeBSD and NetBSD
         uses: ./
@@ -346,14 +310,7 @@ jobs:
           profile: release
           toolchain: nightly
           target: ${{ env.BSD_TARGETS }}
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
-
-      - name: Remove the toolchains
-        run: |
-          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
-          rm -rf "$TOOLCHAINS"
-          df -h "$RUNNER_TEMP" | tail -n 1
 
       - name: Build for the targets of macOS and iOS
         uses: ./
@@ -362,14 +319,7 @@ jobs:
           profile: release
           toolchain: nightly
           target: ${{ env.APPLE_TARGETS }}
-          cross-compiler-dir: ${{ env.TOOLCHAINS }}
           skip-cache: true
-
-      - name: Remove the toolchains
-        run: |
-          echo "the toolchains of the group take $(du -sh "$TOOLCHAINS" | cut -f1); free on the disk after their removal:"
-          rm -rf "$TOOLCHAINS"
-          df -h "$RUNNER_TEMP" | tail -n 1
 
       - name: Verify build artifacts
         shell: bash
