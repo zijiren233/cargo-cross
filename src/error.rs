@@ -83,8 +83,8 @@ pub enum CrossError {
     #[error("Failed to install Rust target: {target}\nRun 'rustup target add {target}' manually to see details")]
     TargetInstallFailed { target: String },
 
-    #[error("Target '{target}' requires build-std but is not in rustc target list\nUse BUILD_STD=core,alloc or similar to enable build-std")]
-    BuildStdRequired { target: String },
+    #[error("Target '{target}' is in the target list of neither rustup nor rustc\nRun 'rustc --print target-list' to see the names a toolchain knows")]
+    UnknownTarget { target: String },
 
     #[error("Cross-compilation to {target_os} is not supported from {host_os}")]
     CrossCompilationNotSupported { target_os: String, host_os: String },

@@ -675,7 +675,8 @@ pub async fn ensure_target_installed(target: &str, toolchain: Option<&str>) -> R
         return Ok(true);
     }
 
-    Err(CrossError::BuildStdRequired {
+    // A name rustup and rustc both do not know: misspelt, most of the time
+    Err(CrossError::UnknownTarget {
         target: target.to_string(),
     })
 }
@@ -1626,5 +1627,21 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&temp_dir);
+    }
+
+    // A name without its vendor, as the targets of Linux are often written,
+    // is no target: the answer says that rustup and rustc do not know it,
+    // and does not speak of build-std, which cannot help there
+    #[tokio::test]
+    async fn test_a_target_neither_rustup_nor_rustc_knows_is_said_to_be_unknown() {
+        let err = ensure_target_installed("aarch64-linux-gnu", None)
+            .await
+            .expect_err("aarch64-linux-gnu is no target");
+
+        assert_eq!(
+            err.to_string(),
+            "Target 'aarch64-linux-gnu' is in the target list of neither rustup nor rustc\n\
+             Run 'rustc --print target-list' to see the names a toolchain knows"
+        );
     }
 }
