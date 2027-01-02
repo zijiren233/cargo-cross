@@ -5,7 +5,7 @@ A powerful GitHub Action for building, testing, and checking Rust projects with 
 ## Features
 
 - 🚀 **Cross-compilation support** for Linux (GNU/musl), Windows, macOS, FreeBSD, NetBSD, Android, and iOS
-- 🖥️ **Multi-platform hosts** - runs on Linux (x86_64/aarch64/armv7/riscv64/s390x/powerpc64le/mips64/loongarch64), macOS (x86_64/aarch64), and Windows (x86_64/aarch64)
+- 🖥️ **Multi-platform hosts** - runs on Linux (x86_64/aarch64/armv7/riscv64/s390x/powerpc64le/loongarch64), macOS (x86_64/aarch64), and Windows (x86_64/aarch64)
 - 📦 **Automatic toolchain setup** - downloads and configures cross-compilers as needed
 - 🎯 **Multiple target support** - build for 70+ target platforms in a single run
 - 🏗️ **Workspace support** - work with entire workspaces or specific packages
